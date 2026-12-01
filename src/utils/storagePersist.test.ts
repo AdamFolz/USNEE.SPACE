@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeWriteError, isLikelyIOS, requestStoragePersistence } from './storagePersist';
 
+// Файловый уровень: стаб navigator не должен переживать тест — иначе в общем
+// однопоточном воркере subsequent файлы видят navigator без нужных полей (флейк onLine).
+afterEach(() => vi.unstubAllGlobals());
+
 describe('describeWriteError', () => {
   it('QuotaExceededError → человекочитаемый текст с подсказкой удалить снапшоты', () => {
     const error = Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
@@ -16,8 +20,6 @@ describe('describeWriteError', () => {
 });
 
 describe('requestStoragePersistence', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it('grant → kind: granted, отказ → kind: denied (флаг ляжет в настройки)', async () => {
     vi.stubGlobal('navigator', { storage: { persist: async () => true } });
     await expect(requestStoragePersistence()).resolves.toEqual({ kind: 'granted' });
