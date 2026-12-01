@@ -95,6 +95,29 @@ describe('entry outbox transport', () => {
     expect(await flushEntryOutbox({ config, online: true })).toEqual({ status: 'complete', processed: 1 });
     expect(acknowledgeOutboxOperation).toHaveBeenCalledWith(expect.objectContaining({ status: 'duplicate' }));
   });
+
+  it('aborts before first iteration — early return without touching the network', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const controller = new AbortController();
+    controller.abort();
+    expect(await flushEntryOutbox({ config, online: true, signal: controller.signal }))
+      .toEqual({ status: 'paused', processed: 0, errorCode: 'SYNC_ABORTED' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(failOutboxOperation).not.toHaveBeenCalled();
+  });
+
+  it('maps a mid-fetch abort to paused with a recorded backoff, not an ack', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    }));
+    const controller = new AbortController();
+    const promise = flushEntryOutbox({ config, online: true, signal: controller.signal });
+    await new Promise((resolve) => setTimeout(resolve, 0)); // flush дошёл до fetch и ждёт
+    controller.abort();
+    expect(await promise).toEqual({ status: 'paused', processed: 0, errorCode: 'AbortError' });
+    expect(failOutboxOperation).toHaveBeenCalledWith('op-1', 'AbortError', expect.any(String));
+    expect(acknowledgeOutboxOperation).not.toHaveBeenCalled();
+  });
 });
 
 describe('statusFromAcknowledgement', () => {

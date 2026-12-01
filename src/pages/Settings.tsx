@@ -262,18 +262,38 @@ export default function Settings() {
         <Button variant="ghost" iconOnly aria-label="Открыть аккаунты" onClick={() => navigate('/accounts')}><ChevronRight className="h-5 w-5" /></Button>
       </Surface>
 
-      <Surface className="flex items-center gap-3 p-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-usnee-surface2 text-usnee-text2">
-          {syncConfig ? <CloudUpload className="h-5 w-5" /> : <CloudOff className="h-5 w-5" />}
+      <Surface className="p-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-usnee-surface2 text-usnee-text2">
+            {syncConfig ? <CloudUpload className="h-5 w-5" /> : <CloudOff className="h-5 w-5" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-title-md">Синхронизация</p>
+            <p className="mt-1 text-body-sm text-usnee-text2">
+              {!syncConfig
+                ? 'Выключена: сервера пока нет. Записи остаются на устройстве.'
+                : settings.syncConsent === true
+                  ? `Включена: ${syncConfig.apiBaseUrl}. Статус — только после ответа сервера.`
+                  : 'Доступна: записи будут уходить на сервер только после твоего согласия.'}
+            </p>
+          </div>
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-title-md">Синхронизация</p>
-          <p className="mt-1 text-body-sm text-usnee-text2">
-            {syncConfig
-              ? `Адрес задан: ${syncConfig.apiBaseUrl}. Статус — только после ответа сервера.`
-              : 'Выключена: сервера пока нет. Записи остаются на устройстве.'}
+        {syncConfig && (
+          <label className="mt-3 flex items-center justify-between gap-3 border-t border-usnee-surface2 pt-3">
+            <span className="text-body-sm text-usnee-text">Отправлять записи на сервер</span>
+            <input
+              type="checkbox"
+              className="h-5 w-5 accent-[var(--usnee-brand,#6C7CFF)]"
+              checked={settings.syncConsent === true}
+              onChange={(event) => updateSettings({ syncConsent: event.target.checked })}
+            />
+          </label>
+        )}
+        {syncConfig && settings.syncConsent === true && (
+          <p className="mt-2 text-caption text-usnee-text2">
+            Записи и партии передаются на сервер (EU). Отзыв согласия останавливает отправку; уже отправленное остаётся на сервере. PIN на сервер не передаётся.
           </p>
-        </div>
+        )}
       </Surface>
 
       {/* Безопасность */}

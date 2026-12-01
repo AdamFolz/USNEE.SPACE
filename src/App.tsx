@@ -32,7 +32,7 @@ function App() {
   const settings = useAppStore((s) => s.settings);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const dismissOnboarding = useAppStore((s) => s.dismissOnboarding);
-  useOutboxSync(dbReady && !showOnboarding && (!settings.pinHash || unlocked));
+  useOutboxSync(dbReady && !showOnboarding && settings.syncConsent === true && (!settings.pinHash || unlocked));
 
   const location = useLocation();
   const navigate = useNavigate();

@@ -4,13 +4,13 @@ import { flushEntryOutbox } from '../services/outboxSync';
 export function useOutboxSync(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
-    let disposed = false;
+    const controller = new AbortController();
     let running = false;
 
     const flush = async () => {
-      if (disposed || running || !navigator.onLine) return;
+      if (controller.signal.aborted || running || !navigator.onLine) return;
       running = true;
-      try { await flushEntryOutbox(); }
+      try { await flushEntryOutbox({ signal: controller.signal }); }
       finally { running = false; }
     };
     const onOnline = () => { void flush(); };
@@ -23,7 +23,7 @@ export function useOutboxSync(enabled: boolean): void {
     window.addEventListener('usnee:outbox-changed', onOutboxChanged);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      disposed = true;
+      controller.abort();
       window.clearInterval(interval);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('usnee:outbox-changed', onOutboxChanged);

@@ -179,6 +179,8 @@ export interface UserSettings {
   storagePersistNoticeDismissed?: boolean;
   /** Осознанное согласие на обезличенную аналитику; отдельно от onboardingCompleted (миграция в Блоке E). */
   analyticsConsent?: boolean;
+  /** Явное согласие на синхронизацию записей на сервер (GDPR Art. 9(2)(a)); отзыв останавливает отправку. */
+  syncConsent?: boolean;
 }
 
 export interface TimerState {

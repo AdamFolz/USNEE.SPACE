@@ -39,7 +39,7 @@ function isAcknowledgement(value: unknown, operation: OutboxOperation): value is
     && typeof ack.serverTime === 'string';
 }
 
-async function sendOperation(operation: OutboxOperation, config: SyncTransportConfig): Promise<SyncAcknowledgement> {
+async function sendOperation(operation: OutboxOperation, config: SyncTransportConfig, signal?: AbortSignal): Promise<SyncAcknowledgement> {
   const response = await fetch(`${config.apiBaseUrl}/api/sync/operations`, {
     method: 'POST',
     headers: {
@@ -47,7 +47,8 @@ async function sendOperation(operation: OutboxOperation, config: SyncTransportCo
       'X-Telegram-Init-Data': config.initData,
       'Idempotency-Key': operation.operationId
     },
-    body: JSON.stringify(operation)
+    body: JSON.stringify(operation),
+    signal
   });
 
   let body: unknown;
@@ -66,6 +67,7 @@ export async function flushEntryOutbox(options: {
   config?: SyncTransportConfig | null;
   online?: boolean;
   limit?: number;
+  signal?: AbortSignal;
 } = {}): Promise<SyncRunResult> {
   const online = options.online ?? navigator.onLine;
   if (!online) return { status: 'offline', processed: 0 };
@@ -78,19 +80,28 @@ export async function flushEntryOutbox(options: {
   let processed = 0;
 
   for (const operation of operations) {
+    if (options.signal?.aborted) return { status: 'paused', processed, errorCode: 'SYNC_ABORTED' };
     await claimOutboxOperation(operation.operationId);
+    const controller = new AbortController();
+    const onOuterAbort = () => controller.abort();
+    options.signal?.addEventListener('abort', onOuterAbort, { once: true });
     try {
-      const acknowledgement = await sendOperation(operation, config);
+      const acknowledgement = await sendOperation(operation, config, controller.signal);
       await acknowledgeOutboxOperation(acknowledgement);
       processed += 1;
       if (acknowledgement.status === 'rejected' || acknowledgement.status === 'conflict') {
         return { status: 'paused', processed, errorCode: acknowledgement.errorCode ?? acknowledgement.status.toUpperCase() };
       }
     } catch (error) {
-      const errorCode = error instanceof Error ? error.message : 'NETWORK_ERROR';
+      const reason = error instanceof DOMException
+        ? error.name // DOMException: message неинформативен, имя — стабилизированный код
+        : error instanceof Error && error.message ? error.message : 'NETWORK_ERROR';
+      const errorCode = reason;
       const attempt = operation.attempts + 1;
       await failOutboxOperation(operation.operationId, errorCode, new Date(Date.now() + retryDelayMs(attempt)).toISOString());
       return { status: 'paused', processed, errorCode };
+    } finally {
+      options.signal?.removeEventListener('abort', onOuterAbort);
     }
   }
   return { status: 'complete', processed };
