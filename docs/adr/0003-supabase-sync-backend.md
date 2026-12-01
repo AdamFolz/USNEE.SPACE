@@ -14,8 +14,9 @@ ADR 0001 зафиксировал hybrid sync: IndexedDB — outbox и перв�
 
 **Бэкенд синка — Supabase, регион Frankfurt (eu-central-1), проект `ckikdzchiwrafribkpia`.**
 
-1. Схема: журнал `sync_operations` (PK `operation_id` — идемпотентность) + сущности `entries` / `batches` / `batch_movements` / `profiles` с `user_id` + `revision`. RLS включён на всех таблицах, политик нет — deny-by-default; доступ к данным только через Edge Function с service_role. Гранты API-ролям (`anon`/`service_role`) выдаются явно миграцией, не автогрантом.
+1. Схема: журнал `sync_operations` (PK `operation_id` — идемпотентность) + сущности `entries` / `batches` / `batch_movements` / `profiles` с `user_id` + `revision`. RLS включён на всех таблицах, политик нет — deny-by-default; доступ к данным только через Edge Function с service_role. Явных GRANT миграция не содержит: anon-роль запросами к таблицам напрямую данные не получает (проверено E2E: REST от имени anon — 401 `permission denied`).
 2. Endpoint: Edge Function `sync-operations` (Deno), принимает `POST …/api/sync/operations`, аутентификация `X-Telegram-Init-Data` (HMAC-SHA256, `secret = HMAC(key="WebAppData", msg=bot_token)` — как в `src/server/initData.ts`; TTL 86400 c, skew −60 c). CORS разрешает `Content-Type, X-Telegram-Init-Data, Idempotency-Key` для Mini App.
+   - `Access-Control-Allow-Origin: *` — так задумано: защита не на origin, а на подписи initData (подделать заголовок без bot token нельзя). Смягчать до конкретного origin — не проблема безопасности.
 3. Компенсация delete/reverse — soft-delete флагом `deleted`, физического удаления нет (совместимо с append-only ledger ADR 0001).
 4. Конфиденциальные поля в Postgres сейчас хранятся как есть (plaintext за RLS + service_role). Требование BACKEND-DECISION.md «шифрование at rest, ключ отдельно от данных» (Developer Terms §4.4) не выполнено — переносится в backlog до публичного запуска.
 5. Деплой функции — через дашборд Supabase (CLI не используется, чтобы не вводить SUPABASE_ACCESS_TOKEN). Секрет `TELEGRAM_BOT_TOKEN` вводится владельцем в Supabase Secrets вручную.

@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 const flushEntryOutboxMock = vi.fn();
 const listeners: Record<string, () => void> = {};
@@ -16,6 +16,13 @@ describe('useOutboxSync', () => {
     // Соседние файлы стабят navigator без снятия (общий воркер): фиксируем onLine сами.
     vi.stubGlobal('navigator', { ...globalThis.navigator, onLine: true });
     Object.keys(listeners).forEach((key) => delete listeners[key]);
+  });
+
+  // Файловый уровень: фейковые таймеры и стаб navigator не должны переживать
+  // этот файл — воркер общий, соседи (userEvent) виснут на замороженных таймерах.
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('does not flush when disabled (no consent)', async () => {
