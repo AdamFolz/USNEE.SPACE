@@ -8,6 +8,7 @@ import { prepareRecordCommand, persistPreparedRecord, PreparedRecordCommand, rev
 import { useAppStore } from '../../stores/appStore';
 import { applyHomeBatchRemaining } from '../../hooks/useHomeData';
 import { getEntries } from '../../utils/db';
+import { describeWriteError } from '../../utils/storagePersist';
 import { trackEvent } from '../../integrations/analytics';
 import { buildLastRecordContext } from '../../domain/record';
 import { computeRecordXpDelta } from '../../services/xpService';
@@ -194,7 +195,7 @@ export function QuickRecordScreen() {
       setSavedCommand(prepared);
       setLeaveOpen(false);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Не удалось сохранить на устройстве');
+      setSaveError(describeWriteError(error));
     } finally {
       setSaving(false);
     }
@@ -215,7 +216,7 @@ export function QuickRecordScreen() {
       }
       navigate('/');
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Не удалось отменить запись');
+      setSaveError(describeWriteError(error));
     } finally {
       setUndoing(false);
     }

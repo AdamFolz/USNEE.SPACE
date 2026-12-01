@@ -149,7 +149,10 @@ describe('Settings × db: удалить → восстановить (реал�
     // Отчёт идёт через window.alert (spy), не через DOM-элемент role="alert".
     await waitFor(() => expect(vi.mocked(window.alert).mock.calls.length).toBeGreaterThan(0));
     const alerts = vi.mocked(window.alert).mock.calls.map((c) => String(c[0]));
-    expect(alerts.pop()).toMatch(/Восстановлено записей: 2/);
+    const pinned = alerts.find((a) => /Восстановлено записей: 2/.test(a));
+    expect(pinned).toBeTruthy();
+    // PIN-подсказка обязана быть: дамп переживает вайп, pinHash — нет (пункт 4 тура 3).
+    expect(alerts.join('\n')).toMatch(/задай PIN заново/);
     expect(await getEntries()).toHaveLength(2);
     // Повторное восстановление после второго вайпа допустимо: копия не удаляется при возврате.
     const restored = await restoreWipeBackup();

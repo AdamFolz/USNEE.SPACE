@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
-import { resetUserData, getEntries, importEntriesLocalOnly } from '../utils/db';
+import { resetUserData, purgeWipeBackup, getWipeBackupInfo, restoreWipeBackup } from '../utils/db';
 import { hashPin, verifyPin, encryptData, decryptData } from '../utils/crypto';
-import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
+import { buildBackupExport, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
 import { SUBSTANCES } from '../constants/substances';
 import { getSyncTransportConfig } from '../services/outboxSync';
 import {
@@ -38,13 +38,19 @@ export default function Settings() {
   const [pinConfirm, setPinConfirm] = useState('');
   const [pinError, setPinError] = useState('');
   const [deleteError, setDeleteError] = useState('');
+  const [wipeBackupAt, setWipeBackupAt] = useState<number | null>(null);
 
   const [deleteStage, setDeleteStage] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const [wipeBackupRefreshKey, setWipeBackupRefreshKey] = useState(0);
 
   useEffect(() => {
     refreshEntries();
   }, [refreshEntries]);
+
+  useEffect(() => {
+    getWipeBackupInfo().then((info) => setWipeBackupAt(info?.wipedAt ?? null)).catch(() => {});
+  }, [wipeBackupRefreshKey]);
 
   const handlePinDigit = async (d: string, isConfirm: boolean) => {
     if (pinStep === 'verify') {
@@ -142,34 +148,71 @@ export default function Settings() {
         onboardingCompleted: false
       });
       window.location.reload();
-    } catch {
+    } catch (err) {
       setDeleteStage(0);
-      setDeleteError('Не получилось удалить: браузер не дал доступ к базе. Данные на месте — попробуй закрыть другие вкладки приложения.');
+      const msg = (err as Error)?.message ?? '';
+      if (msg.startsWith('WIPE_BACKUP_WRITE_FAILED')) {
+        // Шаг 2: копию сохранить не удалось. Прямой выход из тупика квоты — стереть без копии.
+        if (window.confirm('Копию сохранить не удалось (хранилище переполнено?). Стереть данные без копии?\n\nВнимание: откат после удаления будет НЕдоступен. Перед продолжением лучше сначала сделать экспорт в файл.')) {
+          try {
+            await resetUserData({ forceWithoutBackup: true });
+            updateSettings({
+              pinHash: undefined,
+              dailyLimit: undefined,
+              limitSubstance: undefined,
+              onboardingCompleted: false
+            });
+            window.location.reload();
+          } catch (forceErr) {
+            const fMsg = (forceErr as Error)?.message ?? '';
+            if (fMsg.startsWith('WIPE_BACKUP_SKIPPED_QUOTA_FULL')) {
+              window.alert('Данные стёрты. Без копии для отката — как было подтверждено.');
+              window.location.reload();
+              return;
+            }
+            setDeleteError('Не получилось удалить даже без копии: браузер не дал доступ к базе. Данные на месте.');
+          }
+        }
+        // Отказ от второго диалога — данные не тронуты, состояние кнопки сброшено выше.
+        return;
+      }
+      setDeleteError(
+        'Не получилось удалить: браузер не дал доступ к базе. Данные на месте — попробуй закрыть другие вкладки приложения.'
+      );
+    }
+  };
+
+  const handleRestoreWipeBackup = async () => {
+    try {
+      const restored = await restoreWipeBackup();
+      setWipeBackupAt(null);
+      setWipeBackupRefreshKey((k) => k + 1);
+      window.alert(restored > 0 ? `Восстановлено записей: ${restored}` : 'Копия пуста — восстанавливать нечего.');
+      if (restored > 0 && !settings.pinHash) {
+        // PIN-хэш не входит в дамп (это не утечка через экспорт/копию) — после вайпа блокировки нет.
+        window.alert('Блокировка PIN снята (хэш PIN не переносится копией) — задай PIN заново в Настройках, если нужна защита.');
+      }
+      window.location.reload();
+    } catch {
+      window.alert('Не получилось восстановить: версия копии не совпадает с текущим форматом.');
     }
   };
 
   const handleExport = async () => {
     setExporting(true);
     try {
-      const entries = await getEntries();
-      const data = {
-        exportedAt: Date.now(),
-        entries,
-        settings: {
-          ...settings,
-          pinHash: undefined,
-          dataExportPassword: undefined
-        }
-      };
+      const file = await buildBackupExport({
+        ...settings,
+        pinHash: undefined,
+        dataExportPassword: undefined
+      });
       const password = window.prompt('Введи пароль для шифрования (или оставь пустым для простого JSON):');
-      let content = JSON.stringify(data, null, 2);
+      let content = JSON.stringify(file, null, 2);
       if (password && password.trim()) {
         try {
           content = await encryptData(content, password);
         } catch {
-          // SEC: never downgrade a requested encrypted export to plaintext.
-          // Harm-reduction data must not be written to disk "by accident"
-          // when crypto.subtle is unavailable (non-secure context) or fails.
+          // SEC: never downgrade a requested encrypted export to plaintext without explicit consent.
           window.alert(
             'Не удалось зашифровать экспорт (WebCrypto недоступен). Экспорт прерван — данные НЕ сохранены в открытом виде. Открой приложение по HTTPS и повтори.'
           );
@@ -181,8 +224,10 @@ export default function Settings() {
       const a = document.createElement('a');
       a.href = url;
       a.download = `usnee-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);   // Safari/ iOS: элемент обязан быть в DOM на момент клика
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000); // отзыв после завершения скачивания
     } finally {
       setExporting(false);
     }
@@ -315,15 +360,13 @@ export default function Settings() {
                     data = text;
                   }
                   const parsed = JSON.parse(data);
-                  if (!Array.isArray(parsed.entries)) {
-                    throw new Error('Формат файла не распознан. Ожидались записи в entries');
-                  }
-                  const importedCount = await importEntriesLocalOnly(parsed.entries);
+                  const parsedFile = parseBackupImport(parsed);
+                  const report = await runBackupImport(parsedFile);
                   await refreshEntries();
-                  if (importedCount === 0) {
+                  if (report.accepted === 0) {
                     throw new Error('В файле нет корректных записей');
                   }
-                  window.alert(`Загружено: ${formatCountRu(importedCount, RECORD_FORMS)}`);
+                  window.alert(formatImportReport(report));
                 } catch (err) {
                   window.alert('Ошибка импорта: ' + (err as Error).message);
                 }
@@ -366,6 +409,32 @@ export default function Settings() {
             <p role="alert" className="text-xs text-usnee-danger">
               {deleteError}
             </p>
+          )}
+
+          {wipeBackupAt && (
+            <div className="space-y-2 rounded-lg bg-usnee-surface2 p-3">
+              <p className="text-xs text-usnee-text2">
+                Данные стёрты. Копия для отката сохранена в приложении до следующего удаления. Она занимает место и видна
+                только на этом устройстве.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  onClick={handleRestoreWipeBackup}
+                  className="flex-1 rounded-lg border border-usnee-border py-2 text-xs font-semibold text-usnee-text active:scale-95"
+                >
+                  Восстановить
+                </button>
+                <button
+                  onClick={async () => {
+                    await purgeWipeBackup();
+                    setWipeBackupAt(null);
+                  }}
+                  className="flex-1 rounded-lg border border-usnee-border py-2 text-xs font-semibold text-usnee-danger active:scale-95"
+                >
+                  Стереть копию тоже
+                </button>
+              </div>
+            </div>
           )}
 
           <button

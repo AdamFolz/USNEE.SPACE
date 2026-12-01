@@ -91,7 +91,7 @@ describe('BulkAdd', () => {
 
   it('keeps going and lists what failed', async () => {
     const user = userEvent.setup();
-    persistPreparedRecord.mockRejectedValueOnce(new Error('диск занят'));
+    persistPreparedRecord.mockRejectedValueOnce(Object.assign(new Error('quota'), { name: 'QuotaExceededError' }));
     renderPage();
 
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'meph');
@@ -107,7 +107,7 @@ describe('BulkAdd', () => {
     await user.click(screen.getByRole('button', { name: /Записать 2 шт/i }));
 
     await waitFor(() => expect(screen.getByText(/Сохранилось 1, остальное нет/i)).toBeInTheDocument());
-    expect(screen.getByText(/диск занят/i)).toBeInTheDocument();
+    expect(screen.getByText(/Хранилище браузера переполнено/i)).toBeInTheDocument();
     expect(screen.queryByText('Журнал открыт')).toBeNull();
   });
 });
