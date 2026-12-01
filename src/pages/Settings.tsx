@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
-import { resetUserData, purgeWipeBackup, getWipeBackupInfo, restoreWipeBackup, getOutboxOperations, getEntryById, resumeBlockedOutboxOperation, discardBlockedOutboxOperations } from '../utils/db';
+import { resetUserData, purgeWipeBackup, getWipeBackupInfo, restoreWipeBackup, getOutboxOperations, getEntryById, resumeBlockedOutboxOperation, discardBlockedOutboxOperations, getEntrySyncRecords } from '../utils/db';
+import { formatCountRu } from '../utils/pluralize';
 import { hashPin, verifyPin, encryptData, decryptData } from '../utils/crypto';
 import { buildBackupExport, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
 import { SUBSTANCES } from '../constants/substances';
@@ -40,10 +41,15 @@ export default function Settings() {
   const [deleteError, setDeleteError] = useState('');
   const [wipeBackupAt, setWipeBackupAt] = useState<number | null>(null);
 
+  // Коды, при которых повтор той же операции гарантированно даёт тот же ответ сервера.
+  const TERMINAL_BLOCKED_CODES = ['STALE_REVISION', 'OWNERSHIP', 'MALFORMED_OPERATION'];
+  const DIVERGED_COUNT_FORMS: [string, string, string] = ['запись', 'записи', 'записей'];
+
   const [deleteStage, setDeleteStage] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [wipeBackupRefreshKey, setWipeBackupRefreshKey] = useState(0);
   const [blockedOps, setBlockedOps] = useState<{ operation: import('../contracts/sync').OutboxOperation; entryName: string }[]>([]);
+  const [divergedCount, setDivergedCount] = useState(0);
 
   useEffect(() => {
     refreshEntries();
@@ -54,7 +60,7 @@ export default function Settings() {
   }, [wipeBackupRefreshKey]);
 
   useEffect(() => {
-    if (settings.syncConsent !== true) { setBlockedOps([]); return; }
+    if (settings.syncConsent !== true) { setBlockedOps([]); setDivergedCount(0); return; }
     let cancelled = false;
     const refresh = async () => {
       try {
@@ -63,8 +69,10 @@ export default function Settings() {
           const entry = await getEntryById(op.entityId);
           return { operation: op, entryName: entry?.substanceName || entry?.methodId || op.entityId.slice(0, 8) };
         }));
-        if (!cancelled) setBlockedOps(decorated);
-      } catch { if (!cancelled) setBlockedOps([]); }
+        const records = await getEntrySyncRecords();
+        const diverged = records.filter((r) => r.divergedAt).length;
+        if (!cancelled) { setBlockedOps(decorated); setDivergedCount(diverged); }
+      } catch { if (!cancelled) { setBlockedOps([]); setDivergedCount(0); } }
     };
     void refresh();
     window.addEventListener('usnee:sync-changed', refresh);
@@ -326,6 +334,11 @@ export default function Settings() {
             Записи и партии передаются на сервер (EU). Отзыв согласия останавливает отправку; уже отправленное остаётся на сервере. PIN на сервер не передаётся.
           </p>
         )}
+        {syncConfig && settings.syncConsent === true && divergedCount > 0 && (
+          <p className="mt-2 text-caption text-usnee-text3">
+            Записей, расходящихся с сервером (изменения оставлены на устройстве): {formatCountRu(divergedCount, DIVERGED_COUNT_FORMS)}. Список — в Журнале, метка «Расходится с сервером».
+          </p>
+        )}
         {syncConfig && settings.syncConsent === true && blockedOps.length > 0 && (
           <div className="mt-3 space-y-2 border-t border-usnee-surface2 pt-3">
             {blockedOps.map(({ operation, entryName }) => (
@@ -335,9 +348,10 @@ export default function Settings() {
                   Сервер отклонил изменение ({operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {/* Повторить имеет смысл только для сетевых/транспортных блокировок.
-                      При STALE_REVISION (конфликт ревизий) повтор с тем же baseRevision гарантированно вернёт тот же конфликт. */}
-                  {operation.blocked?.errorCode !== 'STALE_REVISION' && (
+                  {/* В blocked попадают только терминальные ack'и сервера (rejected/conflict):
+                      сетевые сбои не блокируют, а уходят в авторетрай. Повтор этих кодов даёт тот же ответ.
+                      Если когда-нибудь сюда попадёт транспортный код — убрать его из списка. */}
+                  {!TERMINAL_BLOCKED_CODES.includes(operation.blocked?.errorCode ?? '') && (
                     <button
                       type="button"
                       onClick={() => void handleResumeBlocked(operation.operationId)}

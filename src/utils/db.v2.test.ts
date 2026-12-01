@@ -148,6 +148,22 @@ describe('IndexedDB v2 persistence', () => {
     expect(await getEntrySync('e1')).toMatchObject({ state: 'local-only', errorCode: undefined });
   });
 
+  it('discardBlockedOutboxOperations ставит divergedAt при серверной копии', async () => {
+    const command = prepareRecordCommand({ substanceId: 'meph', methodId: 'oral', amountInput: '10', amountUnit: 'мг', occurredAt: Date.now(), alone: true }, null, { entryId: 'e1', operationId: 'o1' });
+    await createEntryTransaction(command);
+    // Серверная копия есть (первая операция принята с ревизией 5).
+    await acknowledgeOutboxOperation({ operationId: 'o1', entityId: 'e1', status: 'accepted', revision: 5, serverTime: '2026-08-06T00:00:00.000Z' });
+    // Следующая правка отклонена сервером — операция блокируется.
+    await updateEntryDetailsTransaction('e1', Date.now() - 1000);
+    const blocked = (await getOutboxOperations())[0];
+    await acknowledgeOutboxOperation({ operationId: blocked.operationId, entityId: 'e1', status: 'rejected', serverTime: '2026-08-06T00:01:00.000Z', errorCode: 'OWNERSHIP' });
+    await discardBlockedOutboxOperations('entry', 'e1');
+    expect(await getOutboxOperations()).toEqual([]);
+    expect(await getEntrySync('e1')).toMatchObject({ state: 'local-only', errorCode: undefined });
+    // Сервер хранит revision 5, локально ушла вперёд и не дошла — расхождение зафиксировано.
+    expect((await getEntrySync('e1'))?.divergedAt).toBeTruthy();
+  });
+
   it('backs off failed operations without deleting local data', async () => {
     const db = await getDB();
     const command = prepareRecordCommand({ substanceId: 'meph', methodId: 'oral', amountInput: '10', amountUnit: 'мг', occurredAt: Date.now(), alone: true }, null, { entryId: 'e1', operationId: 'o1' });

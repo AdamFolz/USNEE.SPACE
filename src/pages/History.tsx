@@ -122,6 +122,7 @@ export function History() {
       <div className="space-y-3">
         {entries.map((entry) => {
           const sync = syncById[entry.id];
+          const diverged = Boolean(sync?.divergedAt);
           const tone =
             sync?.state === 'failed'
               ? 'failed'
@@ -129,21 +130,27 @@ export function History() {
                 ? 'synced'
                 : sync?.state === 'conflicted'
                   ? 'warning'
-                  : sync
-                    ? 'pending'
-                    : 'offline';
+                  : diverged
+                    ? 'warning'
+                    : sync
+                      ? 'pending'
+                      : 'offline';
           const label =
             sync?.state === 'failed'
               ? 'Ошибка отправки'
-              : sync?.state === 'synced'
+              : sync?.state === 'synced' && !diverged
                 ? 'Синхронизировано'
-                : sync?.state === 'conflicted'
-                  ? 'Конфликт'
-                  : sync?.state === 'syncing'
-                    ? 'Отправляется'
-                    : sync
-                      ? 'На устройстве'
-                      : 'Только на устройстве';
+                : sync?.state === 'synced'
+                  ? 'Расходится с сервером'
+                  : sync?.state === 'conflicted'
+                    ? 'Конфликт'
+                    : diverged
+                      ? 'Расходится с сервером'
+                      : sync?.state === 'syncing'
+                        ? 'Отправляется'
+                        : sync
+                          ? 'На устройстве'
+                          : 'Только на устройстве';
           const substance =
             entry.substanceName ||
             SUBSTANCES.find((item) => item.id === entry.substanceId)?.name ||

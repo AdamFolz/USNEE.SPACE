@@ -232,7 +232,9 @@ export async function acknowledgeOutboxOperation(acknowledgement: import('../con
       state,
       revision: acknowledgement.revision ?? sync.revision,
       lastSyncedAt: state === 'synced' ? acknowledgement.serverTime : sync.lastSyncedAt,
-      errorCode: acknowledgement.errorCode ?? (accepted ? undefined : acknowledgement.status.toUpperCase())
+      errorCode: acknowledgement.errorCode ?? (accepted ? undefined : acknowledgement.status.toUpperCase()),
+      // Успешная отправка снимает осознанное расхождение: сервер снова владеет актуальной копией.
+      ...(state === 'synced' ? { divergedAt: undefined } : {})
     });
   }
   await tx.done;
@@ -264,18 +266,22 @@ export async function resumeBlockedOutboxOperation(operationId: string): Promise
 // «Оставить локально»: отказ продавливать эту операцию на сервер. Ops сущности снимаются,
 // state → local-only. Серверная копия (если ранние операции дошли) остаётся как есть —
 // расхождение возможно, оно осознанно и показано пользователю текстом кнопки.
+// Если серверная копия существует (revision > 0 — был успешный ack), ставим divergedAt:
+// после закрытия карточки расхождение должно оставаться видимым (Журнал, Настройки).
 export async function discardBlockedOutboxOperations(entityType: SyncEntityType, entityId: string): Promise<void> {
   const database = await getDB();
   const ops = await database.getAll('outbox');
   const doomed = ops.filter((op) => op.entityType === entityType && op.entityId === entityId);
   const sync = entityType === 'entry' ? await database.get('entrySync', entityId) : undefined;
+  const diverges = Boolean(sync && (sync.revision ?? 0) > 0);
   const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
   for (const op of doomed) await tx.objectStore('outbox').delete(op.operationId);
   if (sync) {
     await tx.objectStore('entrySync').put({
       ...sync,
       state: 'local-only',
-      errorCode: undefined
+      errorCode: undefined,
+      ...(diverges ? { divergedAt: new Date().toISOString() } : {})
     });
   }
   await tx.done;
