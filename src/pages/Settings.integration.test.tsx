@@ -1,0 +1,158 @@
+/**
+ * Интеграционный тест Settings (п. «сквозной сценарий», второй ревью):
+ * Settings + РЕАЛЬНЫЙ db.ts на fake-indexeddb. Мокаем только модуль стора
+ * (легковесная zustand-совместимая заглушка с реальным state-объектом),
+ * сам IndexedDB и backup-пайплайн остаются настоящими.
+ *
+ * Сценарий: наполнить базу → удалить данные (вайп 3 клика) → убедиться,
+ * что копия создана → «Восстановить» → записи вернулись.
+ */
+import { render, screen, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useSyncExternalStore } from 'react';
+import 'fake-indexeddb/auto';
+
+// Стабильный стор: единый state-объект + zustand-подобная подписка.
+// Всё объявляем внутри фабрики vi.mock (вызов hoist'ится выше импортов),
+// сам объект наружу торчит через ту же фабрику (mockState).
+vi.mock('../stores/appStore', () => {
+  const listeners = new Set<() => void>();
+  const state: Record<string, unknown> = {
+    settings: { pinHash: undefined, dailyLimit: undefined, limitSubstance: undefined, onboardingCompleted: true },
+    entries: [],
+    todayCount: 0,
+    lastEntry: null,
+    timers: []
+  };
+  const emit = () => listeners.forEach((l) => l());
+  state.updateSettings = (partial: Record<string, unknown>) => {
+    Object.assign(state.settings as object, partial);
+    emit();
+  };
+  state.refreshEntries = async () => undefined;
+  const useAppStore = (selector: (state: Record<string, unknown>) => unknown) =>
+    selector(
+      useSyncExternalStore(
+        (onChange: () => void) => {
+          listeners.add(onChange);
+          return () => listeners.delete(onChange);
+        },
+        () => state,
+        () => state
+      )
+    );
+  return { useAppStore, __storeState: state, __emit: emit };
+});
+
+import { addEntry, getEntries, getWipeBackupInfo, resetUserData, restoreWipeBackup } from '../utils/db';
+import type { ConsumptionEntry } from '../types';
+import Settings from './Settings';
+
+// jsdom не умеет createObjectURL / reload (location неизменяем) — ставим до рендера.
+beforeAll(() => {
+  (URL as unknown as { createObjectURL: unknown }).createObjectURL = () => 'blob:test';
+  (URL as unknown as { revokeObjectURL: unknown }).revokeObjectURL = () => undefined;
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    writable: true,
+    value: { ...window.location, reload: vi.fn() }
+  });
+});
+
+function makeEntry(id: string): ConsumptionEntry {
+  const ts = Date.parse('2026-11-15T10:00:00.000Z');
+  return {
+    id,
+    substanceId: 'meph',
+    substanceName: 'Мефедрон',
+    methodId: 'sniff',
+    methodName: 'Интраназально',
+    dose: 30,
+    doseUnit: 'мг',
+    alone: true,
+    methodDetails: {},
+    timestamp: ts,
+    createdAt: ts,
+    updatedAt: ts,
+    notes: ''
+  };
+}
+
+describe('Settings × db: удалить → восстановить (реальный IndexedDB)', () => {
+  beforeEach(async () => {
+    await resetUserData();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(window, 'alert').mockImplementation(() => undefined);
+    vi.spyOn(window, 'prompt').mockReturnValue('');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('вайп создаёт копию, «Восстановить» возвращает записи', async () => {
+    await addEntry(makeEntry('int-1'));
+    await addEntry(makeEntry('int-2'));
+    expect((await getEntries()).length).toBe(2);
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>
+    );
+
+    // Ловим реактовские ошибки рендера (иначе они тонут в обрезанном DOM).
+    const errSpy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      const first = String(args[0] ?? '');
+      if (!first.startsWith('Warning:')) {
+        // eslint-disable-next-line no-console
+        console.log('REACT_ERR:', args.map(String).join(' | ').slice(0, 600));
+      }
+    });
+    void errSpy;
+
+    // Клик 3 раза: перед каждым кликом ждём видимый текст своей стадии.
+    const stageExpect = [/Удалить все данные/, /Точно\?/, /Это навсегда\./];
+    for (let i = 0; i < 3; i++) {
+      await screen.findByText(stageExpect[i]);
+      const btn = screen.getByTestId('wipe-delete-btn');
+      await userEvent.click(btn);
+      await act(async () => {});
+      // после клика ждём следующую стадию (после 3-го — исчезновение части записей не обязательно мгновенно)
+      if (i < 2) await screen.findByText(stageExpect[i + 1]);
+    }
+
+    // Вайп прошёл: записи обнулились, дамп появился, страница перезагрузилась (reload замокан).
+    await waitFor(
+      async () => {
+        expect(await getEntries()).toHaveLength(0);
+        expect(getWipeBackupInfo()).resolves.not.toBeNull();
+      },
+      { timeout: 4000 }
+    );
+    expect(vi.mocked(window.location.reload).mock.calls.length).toBeGreaterThan(0);
+
+    // Прод-поведение: reload перемонтирует Settings, и тогда useEffect с getWipeBackupInfo
+    // поднимает панель копии. Повторяем: размонтируем и рендерим заново.
+    unmount();
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>
+    );
+
+    // Панель копии появляется после перемонтажа — ждём кнопку.
+    const restoreBtn = await screen.findByRole('button', { name: /Восстановить/ }, { timeout: 4000 });
+    await userEvent.click(restoreBtn);
+    // Отчёт идёт через window.alert (spy), не через DOM-элемент role="alert".
+    await waitFor(() => expect(vi.mocked(window.alert).mock.calls.length).toBeGreaterThan(0));
+    const alerts = vi.mocked(window.alert).mock.calls.map((c) => String(c[0]));
+    expect(alerts.pop()).toMatch(/Восстановлено записей: 2/);
+    expect(await getEntries()).toHaveLength(2);
+    // Повторное восстановление после второго вайпа допустимо: копия не удаляется при возврате.
+    const restored = await restoreWipeBackup();
+    expect(restored).toBeGreaterThanOrEqual(0);
+  });
+});

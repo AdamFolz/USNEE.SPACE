@@ -346,6 +346,7 @@ export default function Settings() {
         </h2>
         <div className="space-y-3 rounded-lg bg-usnee-surface p-4">
           <button
+            data-testid="wipe-delete-btn"
             onClick={handleDeleteData}
             className={`big-tap flex w-full items-center justify-center gap-2 rounded-lg py-3 text-sm font-semibold transition-all active:scale-95 ${deleteColors[deleteStage]}`}
           >

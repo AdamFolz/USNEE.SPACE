@@ -20,8 +20,10 @@ export interface AnalyticsProps {
   [k: string]: string | number | boolean | null;
 }
 
-export function initAnalytics(): void {
+export function initAnalytics(options?: { consent?: boolean }): void {
   if (initialized) return;
+  // Без явного согласия PostHog не грузим: Consent.Default.Off до миграции согласий (Блок E).
+  if (options && options.consent !== true) return;
   // Fail-safe: never crash or block the UI because of analytics.
   try {
     posthog.init(POSTHOG_PROJECT_KEY, {
