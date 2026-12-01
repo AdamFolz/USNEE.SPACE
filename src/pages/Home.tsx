@@ -23,10 +23,70 @@ import { useAppStore } from '../stores/appStore';
 import { prepareRecordCommand, persistPreparedRecord } from '../services/recordPersistence';
 import { trackEvent } from '../integrations/analytics';
 import { adaptLegacyBatch } from '../utils/batchPresentation';
+import { isLikelyIOS } from '../utils/storagePersist';
+import { ImportFromFile } from '../components/ImportFromFile';
+import { daysSinceLastBackup } from '../utils/backup';
 
 function getSubstanceName(id?: string): string {
   if (!id) return 'Неизвестное вещество';
   return SUBSTANCES.find((substance) => substance.id === id)?.name ?? 'Свой вариант';
+}
+
+/** iOS часто отклоняет persist(): предлагаем экспорт важных данных. */
+function PersistDenialNotice() {
+  const denied = useAppStore((state) => state.settings?.storagePersistDenied);
+  const dismissed = useAppStore((state) => state.settings?.storagePersistNoticeDismissed);
+  const updateSettings = useAppStore((state) => state.updateSettings);
+  if (!denied || dismissed || !updateSettings) return null;
+  const ios = isLikelyIOS();
+  return (
+    <InlineNotice tone="pending" title={ios ? 'iPhone может выгрузить данные дневника' : 'Браузер может освободить место за счёт дневника'}>
+      <p>
+        {ios
+          ? 'iOS редко держит данные сайта постоянно. Раз в месяц делай экспорт: Настройки → Экспорт данных.'
+          : 'Хранилищу отказано в защите от автоочистки. Сделай резервную копию: Настройки → Экспорт данных.'}
+      </p>
+      <button
+        type="button"
+        className="mt-2 text-caption text-usnee-text3 underline"
+        onClick={() => updateSettings({ storagePersistNoticeDismissed: true })}
+      >
+        Понятно, не показывать
+      </button>
+    </InlineNotice>
+  );
+}
+
+
+/** Экспорт — единственный бэкап: напоминаем, когда копия старше двух недель. */
+function BackupAgeNotice() {
+  const navigate = useNavigate();
+  const [days, setDays] = useState<number | undefined>(undefined);
+  const [dismissed, setDismissed] = useState(localStorage.getItem('usnee-backup-banner-dismissed') === '1');
+  useEffect(() => { setDays(daysSinceLastBackup()); }, []);
+  if (!dismissed && days !== undefined && days > 14) {
+    return (
+      <InlineNotice tone="pending" title={`Последний бэкап: ${days} дн. назад`}>
+        <p>Экспорт в файл — единственная резервная копия дневника. Свежая копия переживает очистку кеша и смену телефона.</p>
+        <div className="mt-2 flex gap-3">
+          <button type="button" className="text-caption text-usnee-accent underline" onClick={() => navigate('/settings')}>
+            Сделать экспорт
+          </button>
+          <button
+            type="button"
+            className="text-caption text-usnee-text3 underline"
+            onClick={() => {
+              localStorage.setItem('usnee-backup-banner-dismissed', '1');
+              setDismissed(true);
+            }}
+          >
+            Позже
+          </button>
+        </div>
+      </InlineNotice>
+    );
+  }
+  return null;
 }
 
 export default function Home() {
@@ -153,6 +213,8 @@ export default function Home() {
           Доступные сведения продолжают отображаться. Можно повторить загрузку.
         </InlineNotice>
       )}
+      <PersistDenialNotice />
+      <BackupAgeNotice />
 
       {(data.activeBatch || data.errors.batch || batchPresentation?.ok === false) && (
         <BatchHeroCard
@@ -164,13 +226,24 @@ export default function Home() {
       )}
 
       {showFirstRecordEmpty ? (
-        <LastEntryCard
-          entry={null}
-          substanceName=""
-          now={now}
-          onOpenHistory={() => navigate('/history')}
-          onCreate={goRecord}
-        />
+        <>
+          <LastEntryCard
+            entry={null}
+            substanceName=""
+            now={now}
+            onOpenHistory={() => navigate('/history')}
+            onCreate={goRecord}
+          />
+          <div className="mt-3">
+            <ImportFromFile
+              label="У меня есть файл — восстановить данные"
+              onDone={(summary) => {
+                window.alert(summary);
+                window.location.reload();
+              }}
+            />
+          </div>
+        </>
       ) : (
         lastEntry && (
           <LastEntryCard

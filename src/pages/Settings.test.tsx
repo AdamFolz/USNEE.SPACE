@@ -13,7 +13,25 @@ const { getEntries, createObjectURL } = vi.hoisted(() => ({
 vi.mock('../utils/db', () => ({
   getEntries: () => getEntries(),
   resetUserData: vi.fn(async () => undefined),
-  importEntriesLocalOnly: vi.fn()
+  importEntriesLocalOnly: vi.fn(),
+  purgeWipeBackup: vi.fn(async () => undefined),
+  getWipeBackupInfo: vi.fn(async () => null),
+  restoreWipeBackup: vi.fn(async () => 0)
+}));
+
+vi.mock('../utils/backup', () => ({
+  buildBackupExport: vi.fn(async () => ({
+    format: 'usnee-export',
+    v: 2,
+    exportedAt: Date.now(),
+    entries: [{ id: 'e1' }],
+    entriesByStore: {},
+    accounts: [],
+    accountSnapshots: []
+  })),
+  parseBackupImport: vi.fn((parsed: unknown) => parsed),
+  runBackupImport: vi.fn(async () => ({ accepted: 1, applied: 1, skipped: 0, duplicates: 0, perStore: {}, problems: [] })),
+  formatImportReport: vi.fn(() => 'Отчёт импорта')
 }));
 
 vi.mock('../utils/crypto', () => ({

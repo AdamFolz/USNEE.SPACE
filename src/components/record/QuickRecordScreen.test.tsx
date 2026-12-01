@@ -90,12 +90,12 @@ describe('QuickRecordScreen one-tap save', () => {
   });
 
   it('keeps saving fresh data after a failed save and a draft change', async () => {
-    mockedPersist.mockRejectedValueOnce(new Error('Временная ошибка')).mockResolvedValueOnce('created');
+    mockedPersist.mockRejectedValueOnce(Object.assign(new Error('quota'), { name: 'QuotaExceededError' })).mockResolvedValueOnce('created');
     render(<MemoryRouter><QuickRecordScreen /></MemoryRouter>);
 
     await enterAmount('1');
     await userEvent.click(screen.getByRole('button', { name: /Записать/ }));
-    await screen.findByText('Временная ошибка');
+    await screen.findByText(/Хранилище браузера переполнено/);
 
     await enterAmount('2');
     await userEvent.click(screen.getByRole('button', { name: /Записать/ }));

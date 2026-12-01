@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronRight, SkipForward, Shield, Zap, Lock, Eye, Check, Sparkles } from 'lucide-react';
+import { ImportFromFile } from './ImportFromFile';
 
 interface OnboardingProps {
   onDone: () => void;
@@ -113,6 +114,18 @@ export default function Onboarding({ onDone }: OnboardingProps) {
           <br />
           18+
         </p>
+      )}
+
+      {current === slides.length - 1 && (
+        <div className="px-6 pb-2">
+          <ImportFromFile
+            label="У меня есть файл — восстановить данные"
+            onDone={(summary) => {
+              window.alert(summary);
+              onDone();
+            }}
+          />
+        </div>
       )}
 
       {/* Navigation */}

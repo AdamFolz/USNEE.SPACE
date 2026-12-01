@@ -9,6 +9,7 @@ import { useQuickRecordDefaults } from '../hooks/useQuickRecordDefaults';
 import type { QuickRecordDraft } from '../domain/record';
 import { prepareRecordCommand, persistPreparedRecord, PreparedRecordCommand } from '../services/recordPersistence';
 import { useAppStore } from '../stores/appStore';
+import { describeWriteError } from '../utils/storagePersist';
 
 interface BulkRow {
   key: number;
@@ -102,7 +103,7 @@ export default function BulkAdd() {
         last = row;
       } catch (error) {
         const substance = SUBSTANCES.find((item) => item.id === row.substanceId)?.name ?? 'строка';
-        failed.push(`${substance}: ${error instanceof Error ? error.message : 'не сохранилось'}`);
+        failed.push(`${substance}: ${describeWriteError(error)}`);
       }
     }
 
