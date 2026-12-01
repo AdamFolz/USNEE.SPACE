@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
-import { resetUserData, purgeWipeBackup, getWipeBackupInfo, restoreWipeBackup } from '../utils/db';
+import { resetUserData, purgeWipeBackup, getWipeBackupInfo, restoreWipeBackup, getOutboxOperations, getEntryById, resumeBlockedOutboxOperation, discardBlockedOutboxOperations } from '../utils/db';
 import { hashPin, verifyPin, encryptData, decryptData } from '../utils/crypto';
 import { buildBackupExport, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
 import { SUBSTANCES } from '../constants/substances';
@@ -43,6 +43,7 @@ export default function Settings() {
   const [deleteStage, setDeleteStage] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [wipeBackupRefreshKey, setWipeBackupRefreshKey] = useState(0);
+  const [blockedOps, setBlockedOps] = useState<{ operation: import('../contracts/sync').OutboxOperation; entryName: string }[]>([]);
 
   useEffect(() => {
     refreshEntries();
@@ -51,6 +52,37 @@ export default function Settings() {
   useEffect(() => {
     getWipeBackupInfo().then((info) => setWipeBackupAt(info?.wipedAt ?? null)).catch(() => {});
   }, [wipeBackupRefreshKey]);
+
+  useEffect(() => {
+    if (settings.syncConsent !== true) { setBlockedOps([]); return; }
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const ops = (await getOutboxOperations()).filter((op) => op.blocked && op.entityType === 'entry');
+        const decorated = await Promise.all(ops.map(async (op) => {
+          const entry = await getEntryById(op.entityId);
+          return { operation: op, entryName: entry?.substanceName || entry?.methodId || op.entityId.slice(0, 8) };
+        }));
+        if (!cancelled) setBlockedOps(decorated);
+      } catch { if (!cancelled) setBlockedOps([]); }
+    };
+    void refresh();
+    window.addEventListener('usnee:sync-changed', refresh);
+    window.addEventListener('usnee:outbox-changed', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('usnee:sync-changed', refresh);
+      window.removeEventListener('usnee:outbox-changed', refresh);
+    };
+  }, [settings.syncConsent]);
+
+  const handleResumeBlocked = async (operationId: string) => {
+    await resumeBlockedOutboxOperation(operationId);
+  };
+
+  const handleDiscardBlocked = async (operation: import('../contracts/sync').OutboxOperation) => {
+    await discardBlockedOutboxOperations(operation.entityType, operation.entityId);
+  };
 
   const handlePinDigit = async (d: string, isConfirm: boolean) => {
     if (pinStep === 'verify') {
@@ -293,6 +325,37 @@ export default function Settings() {
           <p className="mt-2 text-caption text-usnee-text2">
             Записи и партии передаются на сервер (EU). Отзыв согласия останавливает отправку; уже отправленное остаётся на сервере. PIN на сервер не передаётся.
           </p>
+        )}
+        {syncConfig && settings.syncConsent === true && blockedOps.length > 0 && (
+          <div className="mt-3 space-y-2 border-t border-usnee-surface2 pt-3">
+            {blockedOps.map(({ operation, entryName }) => (
+              <div key={operation.operationId} className="rounded-lg bg-usnee-surface2 p-3">
+                <p className="text-body-sm font-bold text-usnee-text">Запись «{entryName}» не отправляется</p>
+                <p className="mt-0.5 text-caption text-usnee-text2">
+                  Сервер отклонил изменение ({operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleResumeBlocked(operation.operationId)}
+                    className="min-h-11 rounded-lg border border-usnee-border bg-usnee-surface px-4 text-body-sm font-bold text-usnee-text transition-colors hover:border-usnee-borderStrong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
+                  >
+                    Повторить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDiscardBlocked(operation)}
+                    className="min-h-11 rounded-lg px-4 text-body-sm font-bold text-usnee-text2 transition-colors hover:text-usnee-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
+                  >
+                    Оставить локально
+                  </button>
+                </div>
+                <p className="mt-2 text-caption text-usnee-text3">
+                  «Оставить локально» — не отправлять это изменение на сервер. Уже отправленное на сервере останется без этого изменения.
+                </p>
+              </div>
+            ))}
+          </div>
         )}
       </Surface>
 
