@@ -10,7 +10,7 @@
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 import 'fake-indexeddb/auto';
 
@@ -51,13 +51,27 @@ import type { ConsumptionEntry } from '../types';
 import Settings from './Settings';
 
 // jsdom не умеет createObjectURL / reload (location неизменяем) — ставим до рендера.
+// Подменённый location восстанавливаем в afterAll: свежий Object.defineProperty тут
+// оставляет объект со стороковыми полями, и последующие файлы (например,
+// integrations/telegram.test.ts, читающий window.location.search через URLSearchParams)
+// на объединённом прогоне получают location без рабочей навигации.
+let realLocation: Location;
 beforeAll(() => {
+  realLocation = window.location;
   (URL as unknown as { createObjectURL: unknown }).createObjectURL = () => 'blob:test';
   (URL as unknown as { revokeObjectURL: unknown }).revokeObjectURL = () => undefined;
   Object.defineProperty(window, 'location', {
     configurable: true,
     writable: true,
-    value: { ...window.location, reload: vi.fn() }
+    value: { ...realLocation, reload: vi.fn() }
+  });
+});
+
+afterAll(() => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    writable: true,
+    value: realLocation
   });
 });
 
