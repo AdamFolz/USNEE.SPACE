@@ -335,13 +335,17 @@ export default function Settings() {
                   Сервер отклонил изменение ({operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleResumeBlocked(operation.operationId)}
-                    className="min-h-11 rounded-lg border border-usnee-border bg-usnee-surface px-4 text-body-sm font-bold text-usnee-text transition-colors hover:border-usnee-borderStrong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
-                  >
-                    Повторить
-                  </button>
+                  {/* Повторить имеет смысл только для сетевых/транспортных блокировок.
+                      При STALE_REVISION (конфликт ревизий) повтор с тем же baseRevision гарантированно вернёт тот же конфликт. */}
+                  {operation.blocked?.errorCode !== 'STALE_REVISION' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleResumeBlocked(operation.operationId)}
+                      className="min-h-11 rounded-lg border border-usnee-border bg-usnee-surface px-4 text-body-sm font-bold text-usnee-text transition-colors hover:border-usnee-borderStrong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
+                    >
+                      Повторить
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleDiscardBlocked(operation)}
