@@ -19,11 +19,12 @@ const labels: Record<SyncState, string> = {
   syncing: 'Синхронизация…',
   synced: 'Синхронизировано',
   failed: 'Не удалось синхронизировать',
-  conflicted: 'Требуется проверить данные'
+  conflicted: 'Требуется проверить данные',
+  blocked: 'Отправка остановлена — проверьте настройки'
 };
 
 const tones = {
-  'local-only': 'offline', pending: 'pending', syncing: 'pending', synced: 'synced', failed: 'failed', conflicted: 'warning'
+  'local-only': 'offline', pending: 'pending', syncing: 'pending', synced: 'synced', failed: 'failed', conflicted: 'warning', blocked: 'warning'
 } as const;
 
 export function SyncStatus({ online, state, pendingCount = 0, onRetry }: SyncStatusProps) {

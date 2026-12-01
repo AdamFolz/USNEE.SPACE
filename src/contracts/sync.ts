@@ -6,7 +6,8 @@ export type SyncState =
   | 'syncing'
   | 'synced'
   | 'failed'
-  | 'conflicted';
+  | 'conflicted'
+  | 'blocked';
 
 export type SyncOperationKind = 'create' | 'update' | 'delete' | 'reverse';
 export type SyncEntityType = 'entry' | 'batch' | 'batch-movement' | 'profile';
@@ -29,6 +30,7 @@ export interface OutboxOperation<TPayload = unknown> {
   attempts: number;
   nextAttemptAt?: IsoDateTime;
   lastErrorCode?: string;
+  blocked?: BlockedMark;
 }
 
 export interface SyncAcknowledgement {
@@ -66,4 +68,12 @@ export type CreateEntryOperation = OutboxOperation<CreateEntryPayload> & {
 
 export function isRetryableSyncState(state: SyncState): boolean {
   return state === 'pending' || state === 'failed';
+}
+
+// Операция заблокирована сервером (rejected/conflict): retry по расписанию не поможет —
+// требуется явное действие (Повторить или Оставить локально). Помечено на outbox-операции:
+// nextAttemptAt не задаётся (очередь её не берёт), признак держит blocked-флаг.
+export interface BlockedMark {
+  blockedAt: IsoDateTime;
+  errorCode: string;
 }

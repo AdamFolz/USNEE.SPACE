@@ -1,7 +1,7 @@
 import { openDB } from 'idb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Batch } from '../types';
-import { acknowledgeOutboxOperation, closeDB, createEntryTransaction, failOutboxOperation, getBatchMovements, getDB, getDueOutboxOperations, getEntries, getEntrySync, getOutboxOperations, reverseEntryTransaction, updateEntryDetailsTransaction } from './db';
+import { acknowledgeOutboxOperation, closeDB, createEntryTransaction, deleteEntry, discardBlockedOutboxOperations, failOutboxOperation, getBatchMovements, getDB, getDueOutboxOperations, getEntries, getEntrySync, getOutboxOperations, resumeBlockedOutboxOperation, reverseEntryTransaction, updateEntryDetailsTransaction } from './db';
 import { prepareRecordCommand } from '../services/recordPersistence';
 
 const batch: Batch = { id: 'b1', substanceId: 'meph', name: '№014', totalWeight: 400, weightUnit: 'мг', solutionVolume: 20, volumeUnit: 'мл', concentration: 20, createdAt: 1, active: true, remaining: 260 };
@@ -103,9 +103,49 @@ describe('IndexedDB v2 persistence', () => {
     await createEntryTransaction(command);
     await updateEntryDetailsTransaction('e1', 1000, 'note');
     await acknowledgeOutboxOperation({ operationId: 'o1', entityId: 'e1', status: 'rejected', serverTime: '2026-08-06T00:00:00.000Z', errorCode: 'VALIDATION' });
-    expect(await db.get('outbox', 'o1')).toMatchObject({ lastErrorCode: 'VALIDATION' });
+    expect(await db.get('outbox', 'o1')).toMatchObject({ lastErrorCode: 'VALIDATION', blocked: { errorCode: 'VALIDATION' }, nextAttemptAt: undefined });
+    // state на entrySync остаётся 'pending' (queued следующая операция), blocked-флаг живёт на outbox-операции и держит очередь головы сущности.
     expect(await getEntrySync('e1')).toMatchObject({ state: 'pending' });
     expect(await getDueOutboxOperations('2026-08-07T00:00:00.000Z')).toEqual([]);
+  });
+
+  it('queues delete as an outbox operation in the same transaction', async () => {
+    const db = await getDB();
+    const command = prepareRecordCommand({ substanceId: 'meph', methodId: 'oral', amountInput: '10', amountUnit: 'мг', occurredAt: Date.now(), alone: true }, null, { entryId: 'e1', operationId: 'o1' });
+    await createEntryTransaction(command);
+    await acknowledgeOutboxOperation({ operationId: 'o1', entityId: 'e1', status: 'accepted', revision: 3, serverTime: '2026-08-06T00:00:00.000Z' });
+    await deleteEntry('e1');
+    expect(await db.get('entries', 'e1')).toBeUndefined();
+    const ops = await getOutboxOperations();
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ entityId: 'e1', entityType: 'entry', kind: 'delete', baseRevision: 3 });
+    expect(await getEntrySync('e1')).toMatchObject({ state: 'pending', revision: 3 });
+    expect(await getDueOutboxOperations(new Date().toISOString())).toHaveLength(1);
+  });
+
+  it('resumeBlockedOutboxOperation returns the operation to the due queue', async () => {
+    const db = await getDB();
+    const command = prepareRecordCommand({ substanceId: 'meph', methodId: 'oral', amountInput: '10', amountUnit: 'мг', occurredAt: Date.now(), alone: true }, null, { entryId: 'e1', operationId: 'o1' });
+    await createEntryTransaction(command);
+    await updateEntryDetailsTransaction('e1', 1000);
+    await acknowledgeOutboxOperation({ operationId: 'o1', entityId: 'e1', status: 'conflict', revision: 7, serverTime: '2026-08-06T00:00:00.000Z', errorCode: 'STALE_REVISION' });
+    expect(await getDueOutboxOperations(new Date().toISOString())).toEqual([]);
+    expect(await resumeBlockedOutboxOperation('o1')).toBe(true);
+    expect(await db.get('outbox', 'o1')).toMatchObject({ blocked: undefined });
+    expect(await getDueOutboxOperations(new Date().toISOString())).toHaveLength(1);
+    expect(await getEntrySync('e1')).toMatchObject({ state: 'pending' });
+  });
+
+  it('discardBlockedOutboxOperations drops the ops and marks the entry local-only', async () => {
+    const db = await getDB();
+    const command = prepareRecordCommand({ substanceId: 'meph', methodId: 'oral', amountInput: '10', amountUnit: 'мг', occurredAt: Date.now(), alone: true }, null, { entryId: 'e1', operationId: 'o1' });
+    await createEntryTransaction(command);
+    await updateEntryDetailsTransaction('e1', 1000);
+    await acknowledgeOutboxOperation({ operationId: 'o1', entityId: 'e1', status: 'rejected', serverTime: '2026-08-06T00:00:00.000Z', errorCode: 'OWNERSHIP' });
+    await discardBlockedOutboxOperations('entry', 'e1');
+    expect(await getOutboxOperations()).toEqual([]);
+    expect(await db.get('entries', 'e1')).toBeTruthy();
+    expect(await getEntrySync('e1')).toMatchObject({ state: 'local-only', errorCode: undefined });
   });
 
   it('backs off failed operations without deleting local data', async () => {

@@ -1,7 +1,7 @@
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import type { BatchMovement } from '../contracts/batch';
 import type { EntrySyncRecord } from '../contracts/persistence';
-import type { OutboxOperation } from '../contracts/sync';
+import type { OutboxOperation, SyncEntityType } from '../contracts/sync';
 import type { Batch, ConsumptionEntry, SleepEntry, MoodEntry, FoodEntry, WaterEntry, NorsSession, LocalAccount, AccountSnapshot } from '../types';
 import { createUuid } from './ids';
 
@@ -182,7 +182,8 @@ export async function getDueOutboxOperations(now: string): Promise<OutboxOperati
     if (!headByEntity.has(key)) headByEntity.set(key, operation);
   }
   return [...headByEntity.values()]
-    .filter((operation) => !operation.nextAttemptAt || operation.nextAttemptAt <= now)
+    // blocked-операция требует явного действия пользователя, flush её сам не берёт.
+    .filter((operation) => !operation.blocked && (!operation.nextAttemptAt || operation.nextAttemptAt <= now))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || kindOrder[a.kind] - kindOrder[b.kind]);
 }
 
@@ -209,17 +210,22 @@ export async function acknowledgeOutboxOperation(acknowledgement: import('../con
   if (accepted) {
     await tx.objectStore('outbox').delete(operation.operationId);
   } else {
+    const mark: import('../contracts/sync').BlockedMark = {
+      blockedAt: new Date().toISOString(),
+      errorCode: acknowledgement.errorCode ?? acknowledgement.status.toUpperCase()
+    };
     await tx.objectStore('outbox').put({
       ...operation,
-      lastErrorCode: acknowledgement.errorCode ?? acknowledgement.status.toUpperCase(),
-      nextAttemptAt: '9999-12-31T23:59:59.999Z'
+      lastErrorCode: mark.errorCode,
+      nextAttemptAt: undefined,
+      blocked: mark
     });
   }
   if (sync && sync.operationId === operation.operationId) {
     const state = acknowledgement.status === 'conflict'
       ? 'conflicted'
       : acknowledgement.status === 'rejected'
-        ? 'failed'
+        ? 'blocked'
         : 'synced';
     await tx.objectStore('entrySync').put({
       ...sync,
@@ -227,6 +233,49 @@ export async function acknowledgeOutboxOperation(acknowledgement: import('../con
       revision: acknowledgement.revision ?? sync.revision,
       lastSyncedAt: state === 'synced' ? acknowledgement.serverTime : sync.lastSyncedAt,
       errorCode: acknowledgement.errorCode ?? (accepted ? undefined : acknowledgement.status.toUpperCase())
+    });
+  }
+  await tx.done;
+  window.dispatchEvent(new Event('usnee:sync-changed'));
+}
+
+// «Повторить» из blocked: снимаем признак, возвращаем op в очередь немедленно.
+export async function resumeBlockedOutboxOperation(operationId: string): Promise<boolean> {
+  const database = await getDB();
+  const operation = await database.get('outbox', operationId);
+  if (!operation?.blocked) return false;
+  const sync = operation.entityType === 'entry' ? await database.get('entrySync', operation.entityId) : undefined;
+  const nextAttemptAt = new Date().toISOString();
+  const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
+  await tx.objectStore('outbox').put({
+    ...operation,
+    blocked: undefined,
+    lastErrorCode: operation.blocked.errorCode,
+    nextAttemptAt
+  });
+  if (sync && sync.operationId === operationId) {
+    await tx.objectStore('entrySync').put({ ...sync, state: 'pending', errorCode: operation.blocked.errorCode });
+  }
+  await tx.done;
+  window.dispatchEvent(new Event('usnee:outbox-changed'));
+  return true;
+}
+
+// «Оставить локально»: отказ продавливать эту операцию на сервер. Ops сущности снимаются,
+// state → local-only. Серверная копия (если ранние операции дошли) остаётся как есть —
+// расхождение возможно, оно осознанно и показано пользователю текстом кнопки.
+export async function discardBlockedOutboxOperations(entityType: SyncEntityType, entityId: string): Promise<void> {
+  const database = await getDB();
+  const ops = await database.getAll('outbox');
+  const doomed = ops.filter((op) => op.entityType === entityType && op.entityId === entityId);
+  const sync = entityType === 'entry' ? await database.get('entrySync', entityId) : undefined;
+  const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
+  for (const op of doomed) await tx.objectStore('outbox').delete(op.operationId);
+  if (sync) {
+    await tx.objectStore('entrySync').put({
+      ...sync,
+      state: 'local-only',
+      errorCode: undefined
     });
   }
   await tx.done;
@@ -287,7 +336,37 @@ export async function updateEntryDetailsTransaction(entryId: string, timestamp: 
 export async function addEntry(entry: ConsumptionEntry): Promise<void> { await (await getDB()).put('entries', entry); }
 export async function getEntries(): Promise<ConsumptionEntry[]> { return (await getDB()).getAllFromIndex('entries', 'by-timestamp').then((entries) => entries.filter((entry) => !entry.reversedAt)); }
 export async function getEntriesBySubstance(substanceId: string): Promise<ConsumptionEntry[]> { return (await getDB()).getAllFromIndex('entries', 'by-substance', substanceId).then((entries) => entries.filter((entry) => !entry.reversedAt)); }
-export async function deleteEntry(id: string): Promise<void> { await (await getDB()).delete('entries', id); }
+// Удаление записи уезжает на сервер тем же outbox-журналом: одна транзакция снимает запись
+// локально и ставит kind:'delete'. Payload намеренно пустой — сервер для delete использует
+// только entityId/baseRevision (см. supabase/functions/sync-operations, softDelete).
+export async function deleteEntry(id: string): Promise<void> {
+  const database = await getDB();
+  const entry = await database.get('entries', id);
+  if (!entry) return;
+  const existingSync = await database.get('entrySync', id);
+  const operation: OutboxOperation = {
+    operationId: createUuid(),
+    entityId: id,
+    entityType: 'entry',
+    kind: 'delete',
+    baseRevision: existingSync?.revision ?? 0,
+    payload: {},
+    createdAt: new Date().toISOString(),
+    attempts: 0
+  };
+  const tx = database.transaction(['entries', 'outbox', 'entrySync'], 'readwrite');
+  await tx.objectStore('entries').delete(id);
+  await tx.objectStore('outbox').add(operation);
+  await tx.objectStore('entrySync').put({
+    ...(existingSync ?? { entityId: id }),
+    operationId: operation.operationId,
+    createOperationId: existingSync?.createOperationId ?? existingSync?.operationId,
+    state: 'pending',
+    revision: existingSync?.revision ?? 0
+  });
+  await tx.done;
+  window.dispatchEvent(new Event('usnee:outbox-changed'));
+}
 export async function updateEntry(entry: ConsumptionEntry): Promise<void> { await (await getDB()).put('entries', entry); }
 export async function getEntryById(id: string): Promise<ConsumptionEntry | undefined> { return (await getDB()).get('entries', id); }
 export async function getLastEntry(): Promise<ConsumptionEntry | undefined> { const all = await getEntries(); return all.length ? all[all.length - 1] : undefined; }
