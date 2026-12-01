@@ -1,5 +1,7 @@
 # Бэкенд: initData-валидация и выбор платформы (п.10, п.11)
 
+> **Статус: частично устарел (01.12.2026).** §2 (выбор платформы) перекрыт [ADR 0003](../adr/0003-supabase-sync-backend.md): бэкенд синка — Supabase Frankfurt, не VPS bit.hosting и не Workers+D1. §1 (спека валидации initData) и §3 (минимум первого запуска) актуальны; эталонная реализация — `src/server/initData.ts` + `supabase/functions/sync-operations/index.ts`.
+
 Проектное решение, без реализации. Опора: `API-CONTRACT.md`, ADR 0001, Telegram Bot Developer Terms §4.4(e) («security checks для WebAppData» — платформенное требование), образец SEKSOV `web.py`.
 
 ## 1. Валидация Telegram initData (HMAC-SHA256) — спека

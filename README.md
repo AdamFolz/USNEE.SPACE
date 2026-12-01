@@ -49,6 +49,6 @@ typecheck → tests → build → artifact → Pages, домен `usnee.space`.
 
 ## Приватность
 
-Записи не покидают устройство, пока пользователь сам не включит синхронизацию.
+Записи не покидают устройство, пока пользователь сам не включит синхронизацию (экран согласия; сервер — Supabase Frankfurt, см. docs/adr/0003-supabase-sync-backend.md).
 Аналитика: только обезличенные события (`app_open`, `record_created`, `safety_opened`) через PostHog EU.
 Подробности в [PRODUCT.md](docs/context/PRODUCT.md).
