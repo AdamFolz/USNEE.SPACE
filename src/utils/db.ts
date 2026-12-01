@@ -5,7 +5,7 @@ import type { OutboxOperation } from '../contracts/sync';
 import type { Batch, ConsumptionEntry, SleepEntry, MoodEntry, FoodEntry, WaterEntry, NorsSession, LocalAccount, AccountSnapshot } from '../types';
 import { createUuid } from './ids';
 
-interface USNEEDB extends DBSchema {
+export interface USNEEDB extends DBSchema {
   entries: { key: string; value: ConsumptionEntry; indexes: { 'by-timestamp': number; 'by-substance': string } };
   batches: { key: string; value: Batch };
   sleep: { key: string; value: SleepEntry };
@@ -18,15 +18,31 @@ interface USNEEDB extends DBSchema {
   entrySync: { key: string; value: EntrySyncRecord; indexes: { 'by-operation-id': string; 'by-state': string } };
   accounts: { key: string; value: LocalAccount };
   accountSnapshots: { key: string; value: AccountSnapshot; indexes: { 'by-account': string } };
+  /** Дамп данных перед вайпом: одна последняя копия для восстановления при сбое очистки. */
+  wipeBackups: { key: string; value: WipeBackup };
 }
 
-type StoreName = 'entries' | 'batches' | 'sleep' | 'mood' | 'food' | 'water' | 'nors' | 'outbox' | 'batchMovements' | 'entrySync' | 'accounts' | 'accountSnapshots';
+type StoreName = 'entries' | 'batches' | 'sleep' | 'mood' | 'food' | 'water' | 'nors' | 'outbox' | 'batchMovements' | 'entrySync' | 'accounts' | 'accountSnapshots' | 'wipeBackups';
+
+export interface WipeBackup {
+  id: string;
+  /** Версия формата дампа — при несовместимости восстановление отказывается работать. */
+  backupVersion: number;
+  wipedAt: number;
+  payload: {
+    stores: Record<Exclude<StoreName, 'wipeBackups'>, unknown[]>;
+  };
+}
+
+/** Версия формата дампа вайпа. Меняешь структуру payload — подними и научись читать старую. */
+export const WIPE_BACKUP_VERSION = 1;
 
 let db: IDBPDatabase<USNEEDB> | null = null;
 
 export async function initDB(): Promise<IDBPDatabase<USNEEDB>> {
   if (db) return db;
-  db = await openDB<USNEEDB>('usnee-db', 3, {
+  try {
+    db = await openDB<USNEEDB>('usnee-db', SCHEMA_VERSION, {
     upgrade(database, oldVersion) {
       if (oldVersion < 1) {
         const entries = database.createObjectStore('entries', { keyPath: 'id' });
@@ -56,14 +72,34 @@ export async function initDB(): Promise<IDBPDatabase<USNEEDB>> {
         const snapshots = database.createObjectStore('accountSnapshots', { keyPath: 'id' });
         snapshots.createIndex('by-account', 'accountId');
       }
+      if (oldVersion < 4) {
+        database.createObjectStore('wipeBackups', { keyPath: 'id' });
+      }
     },
     blocking() {
       db?.close();
       db = null;
     }
-  });
+    });
+  } catch (err) {
+    if ((err as Error)?.name === 'VersionError') {
+      // База открыта более новой версией приложения (откат кода): старый код её не может открыть.
+      throw new DatabaseNewerThanAppError();
+    }
+    throw err;
+  }
   return db;
 }
+
+/** База создана более новым кодом: показать экран «обнови страницу», а не карточку ошибки. */
+export class DatabaseNewerThanAppError extends Error {
+  constructor() {
+    super('DATABASE_NEWER_THAN_APP');
+    this.name = 'DatabaseNewerThanAppError';
+  }
+}
+
+export const SCHEMA_VERSION = 4;
 
 export function closeDB(): void { db?.close(); db = null; }
 export async function getDB() { return initDB(); }
@@ -275,16 +311,77 @@ export async function addWater(entry: WaterEntry): Promise<void> { await (await 
 export async function getWater(): Promise<WaterEntry[]> { return (await getDB()).getAll('water'); }
 export async function addNors(session: NorsSession): Promise<void> { await (await getDB()).put('nors', session); }
 export async function getNorsSessions(): Promise<NorsSession[]> { return (await getDB()).getAll('nors'); }
-export async function clearAllData(): Promise<void> {
+/** Полная очистка данных и мета-сторов. Дамп прошлого состояния кладётся в 'wipeBackups' ДО первой очистки. */
+export async function clearAllData(options?: { forceWithoutBackup?: boolean }): Promise<void> {
   const database = await getDB();
-  const names: StoreName[] = ['entries', 'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements', 'entrySync'];
+  // Дамп только данных-сторов: из дублирующих служебных/accounts смысла нет.
+  const dumpStores = USER_DATA_STORES.filter((name): name is Exclude<StoreName,'wipeBackups'> => name !== 'accounts' && name !== 'accountSnapshots');
+  const preDump: WipeBackup['payload']['stores'] = {} as WipeBackup['payload']['stores'];
+  for (const name of dumpStores) {
+    preDump[name] = await database.getAll(name);
+  }
+  const hasAnyData = dumpStores.some((name) => preDump[name].length > 0)
+    || (await database.getAll('accounts')).length > 0
+    || (await database.getAll('accountSnapshots')).length > 0;
+  let backupFailed = false;
+  if (hasAnyData) {
+    try {
+      await database.put('wipeBackups', {
+        id: 'latest',
+        backupVersion: WIPE_BACKUP_VERSION,
+        wipedAt: Date.now(),
+        payload: { stores: preDump }
+      });
+    } catch (dumpErr) {
+      if (options?.forceWithoutBackup) {
+        backupFailed = true;
+      } else {
+        throw new Error('WIPE_BACKUP_WRITE_FAILED: ' + (dumpErr as Error)?.message);
+      }
+    }
+  }
+  const names: StoreName[] = [...USER_DATA_STORES]; // wipeBackups не чистим — дамп должен пережить вайп
   const tx = database.transaction(names, 'readwrite');
   await Promise.all(names.map((name) => tx.objectStore(name).clear()));
   await tx.done;
+  if (backupFailed) throw new Error('WIPE_BACKUP_SKIPPED_QUOTA_FULL');
 }
 
-export async function resetUserData(): Promise<void> {
-  await clearAllData();
+/** Двухшаговый вайп, шаг 2: пользователь осознанно стирает копию для отката. */
+export async function purgeWipeBackup(): Promise<void> {
+  const database = await getDB();
+  await database.delete('wipeBackups', 'latest');
+}
+
+export async function getWipeBackupInfo(): Promise<{ wipedAt: number } | null> {
+  const database = await getDB();
+  const backup = (await database.get('wipeBackups', 'latest')) as WipeBackup | undefined;
+  return backup ? { wipedAt: backup.wipedAt } : null;
+}
+
+/** Восстановление после неудачного вайпа: кладёт содержимое дампа обратно. Дамп не удаляет. */
+export async function restoreWipeBackup(): Promise<number> {
+  const database = await getDB();
+  const backup = await database.get('wipeBackups', 'latest');
+  if (!backup) return 0;
+  if (backup.backupVersion !== WIPE_BACKUP_VERSION) throw new Error('W BACKUP_VERSION_MISMATCH');
+  const storeNames = Object.keys(backup.payload.stores) as (Exclude<StoreName, 'wipeBackups'>)[];
+  const writable = storeNames.filter((name) => USER_DATA_STORES.includes(name));
+  if (!writable.length) return 0;
+  const tx = database.transaction(writable, 'readwrite');
+  let restored = 0;
+  for (const name of writable) {
+    for (const row of backup.payload.stores[name]) {
+      await tx.objectStore(name).put(row as never);
+      restored++;
+    }
+  }
+  await tx.done;
+  return restored;
+}
+
+export async function resetUserData(options?: { forceWithoutBackup?: boolean }): Promise<void> {
+  await clearAllData(options);
   localStorage.removeItem('usnee-clean-days');
   localStorage.removeItem('usnee-app-store');
 }
@@ -338,6 +435,23 @@ export async function importEntriesLocalOnly(entries: unknown[]): Promise<number
 
 const DATA_STORES: StoreName[] = ['entries', 'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements', 'entrySync'];
 
+/** Лимит снапшотов на аккаунт (FIFO: старшие удаляются). */
+export const SNAPSHOTS_PER_ACCOUNT_LIMIT = 5;
+/**
+ * Единая классификация сторов. Каждый стор из USNEEDB обязан попасть ровно в один список —
+ * тест STORE_CLASSIFICATION_TEST гоняет круговую сверку со схемой: новый стор, не внесённый никуда, валит тест.
+ */
+/** Данные пользователя: чистятся при вайпе. */
+export const USER_DATA_STORES = [
+  'entries', 'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements', 'entrySync', 'accounts', 'accountSnapshots'
+] as const satisfies readonly Exclude<StoreName, 'wipeBackups'>[];
+/** Служебные: переживают вайп (сам дамп вайпа обязан выжить — иначе восстанавливать нечем). */
+export const SERVICE_STORES = ['wipeBackups'] as const satisfies readonly StoreName[];
+/** Ссылка на полный список для теста классификации. */
+export const ALL_STORES = [...USER_DATA_STORES, ...SERVICE_STORES] as StoreName[];
+const LEGACY_DATA_STORES_NAME = 'DATA_STORES';
+void LEGACY_DATA_STORES_NAME;
+
 export async function listAccounts(): Promise<LocalAccount[]> {
   const database = await initDB();
   return (await database.getAll('accounts')).sort((a, b) => a.createdAt - b.createdAt);
@@ -382,6 +496,14 @@ export async function saveAccountSnapshot(accountId: string, label?: string): Pr
     payload: { entries, batches, sleep, mood, food, water }
   };
   await database.put('accountSnapshots', snapshot);
+  // FIFO: не более SNAPSHOTS_PER_ACCOUNT_LIMIT копий на аккаунт, старшие удаляются первыми.
+  const siblings = await database.getAllFromIndex('accountSnapshots', 'by-account', accountId);
+  if (siblings.length > SNAPSHOTS_PER_ACCOUNT_LIMIT) {
+    const overflow = siblings.sort((a, b) => a.createdAt - b.createdAt).slice(0, siblings.length - SNAPSHOTS_PER_ACCOUNT_LIMIT);
+    const tx = database.transaction('accountSnapshots', 'readwrite');
+    await Promise.all(overflow.map((snapshot_) => tx.objectStore('accountSnapshots').delete(snapshot_.id)));
+    await tx.done;
+  }
   return snapshot;
 }
 

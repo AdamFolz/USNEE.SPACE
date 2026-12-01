@@ -173,6 +173,12 @@ export interface UserSettings {
   dataExportPassword?: string;
   onboardingCompleted: boolean;
   activeAccountId?: string;
+  /** navigator.storage.persist() отклонён браузером → предлагаем экспорт важных данных. */
+  storagePersistDenied?: boolean;
+  /** Баннер про экспорт закрыл осознанно. */
+  storagePersistNoticeDismissed?: boolean;
+  /** Осознанное согласие на обезличенную аналитику; отдельно от onboardingCompleted (миграция в Блоке E). */
+  analyticsConsent?: boolean;
 }
 
 export interface TimerState {

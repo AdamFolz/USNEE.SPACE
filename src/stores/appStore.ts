@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { UserSettings, AppScreen, ConsumptionEntry, TimerState, LastRecordContext } from '../types';
 import { getLastEntry, getEntries } from '../utils/db';
+import { requestStoragePersistence } from '../utils/storagePersist';
 
 interface AppState {
   // Auth
@@ -98,6 +99,15 @@ export const useAppStore = create<AppState>()(
       dismissOnboarding: () => {
         set({ showOnboarding: false });
         get().updateSettings({ onboardingCompleted: true });
+        // Персистентность хранилища просим один раз — здесь, когда решение остаться принято.
+        // fire-and-forget: задержка онбординга недопустима.
+        void requestStoragePersistence().then((outcome) => {
+          if (outcome.kind === 'denied') {
+            get().updateSettings({ storagePersistDenied: true });
+          } else if (outcome.kind === 'granted') {
+            get().updateSettings({ storagePersistDenied: false });
+          }
+        });
       },
 
       panic: () => {

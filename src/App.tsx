@@ -48,7 +48,8 @@ function App() {
 
   useEffect(() => {
       const unsubscribeViewport = subscribeTelegramViewport();
-      initAnalytics();
+      const stNow = useAppStore.getState();
+      initAnalytics({ consent: stNow.settings.analyticsConsent === true });
       initDB().then(async () => {
         setDbReady(true);
         const st = useAppStore.getState();
