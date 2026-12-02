@@ -176,6 +176,9 @@ export function History() {
                     </span>
                     <StatusBadge tone={tone} className="min-h-6 shrink-0 px-2 text-[10px]">{label}</StatusBadge>
                   </span>
+                  {diverged && (
+                    <span className="text-caption text-usnee-text3">Измени запись, чтобы отправить заново.</span>
+                  )}
                 </button>
                 <div className="flex items-start gap-0.5 pr-1.5 pt-2">
                   <button

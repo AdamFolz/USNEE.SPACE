@@ -330,13 +330,18 @@ export default function Settings() {
           </label>
         )}
         {syncConfig && settings.syncConsent === true && (
+          <p className="mt-2 text-caption text-usnee-text3">
+            Синхронизация экспериментальная: сначала проверь на одной записи.
+          </p>
+        )}
+        {syncConfig && settings.syncConsent === true && (
           <p className="mt-2 text-caption text-usnee-text2">
             Записи и партии передаются на сервер (EU). Отзыв согласия останавливает отправку; уже отправленное остаётся на сервере. PIN на сервер не передаётся.
           </p>
         )}
         {syncConfig && settings.syncConsent === true && divergedCount > 0 && (
           <p className="mt-2 text-caption text-usnee-text3">
-            Записей, расходящихся с сервером (изменения оставлены на устройстве): {formatCountRu(divergedCount, DIVERGED_COUNT_FORMS)}. Список — в Журнале, метка «Расходится с сервером».
+            Записей, расходящихся с сервером (изменения оставлены на устройстве): {formatCountRu(divergedCount, DIVERGED_COUNT_FORMS)}. Список — в Журнале, метка «Расходится с сервером»; чтобы отправить заново, измени запись.
           </p>
         )}
         {syncConfig && settings.syncConsent === true && blockedOps.length > 0 && (
