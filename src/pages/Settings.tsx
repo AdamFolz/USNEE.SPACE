@@ -7,6 +7,7 @@ import { hashPin, verifyPin, encryptData, decryptData } from '../utils/crypto';
 import { buildBackupExport, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
 import { SUBSTANCES } from '../constants/substances';
 import { getSyncTransportConfig } from '../services/outboxSync';
+import { restoreFromServer } from '../services/restoreSync';
 import {
   UserRound,
   CloudUpload,
@@ -50,6 +51,7 @@ export default function Settings() {
   const [wipeBackupRefreshKey, setWipeBackupRefreshKey] = useState(0);
   const [blockedOps, setBlockedOps] = useState<{ operation: import('../contracts/sync').OutboxOperation; entryName: string }[]>([]);
   const [divergedCount, setDivergedCount] = useState(0);
+  const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
     refreshEntries();
@@ -338,6 +340,34 @@ export default function Settings() {
           <p className="mt-2 text-caption text-usnee-text2">
             Записи и партии передаются на сервер (EU). Отзыв согласия останавливает отправку; уже отправленное остаётся на сервере. PIN на сервер не передаётся.
           </p>
+        )}
+        {syncConfig && settings.syncConsent === true && (
+          <div className="mt-3 border-t border-usnee-surface2 pt-3">
+            <button
+              type="button"
+              disabled={restoring}
+              onClick={async () => {
+                setRestoring(true);
+                const result = await restoreFromServer();
+                setRestoring(false);
+                if (result.status !== 'ok') {
+                  window.alert('С сервера забрать не удалось: локально ничего не изменилось. Попробуй позже.');
+                  return;
+                }
+                await refreshEntries();
+                window.alert(result.restored > 0
+                  ? `Восстановлено ${formatCountRu(result.restored, DIVERGED_COUNT_FORMS)} — это записи, которых не было на этом устройстве. Существующие не изменены.`
+                  : 'Новых записей на сервере нет. Локально ничего не изменилось.');
+              }}
+              className="big-tap flex w-full items-center justify-center gap-2 rounded-lg border border-usnee-border bg-usnee-surface2 py-3 text-sm font-semibold text-usnee-text active:scale-95 disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" />
+              {restoring ? 'Восстановление…' : 'Восстановить с сервера'}
+            </button>
+            <p className="mt-2 text-caption text-usnee-text3">
+              Добавляются только записи, которых нет на этом устройстве. Локальные записи не перезаписываются, удалённые на сервере не восстанавливаются.
+            </p>
+          </div>
         )}
         {syncConfig && settings.syncConsent === true && divergedCount > 0 && (
           <p className="mt-2 text-caption text-usnee-text3">
