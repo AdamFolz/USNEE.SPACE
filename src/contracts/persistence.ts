@@ -10,6 +10,9 @@ export interface EntrySyncRecord extends SyncMetadata {
   // «Оставить локально» при наличии серверной копии: момент осознанного расхождения.
   // Чистится при следующем успешном ack по этой сущности.
   divergedAt?: IsoDateTime;
+  // Восстановленная с сервера запись ссылалась на партию, которой локально нет
+  // (партии не синхронизируются). batchId при этом обнулён; пометка — след потери связи.
+  batchLostAt?: IsoDateTime;
 }
 
 export interface ReverseEntryPayload {
