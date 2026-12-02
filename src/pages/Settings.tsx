@@ -43,7 +43,7 @@ export default function Settings() {
   const [wipeBackupAt, setWipeBackupAt] = useState<number | null>(null);
 
   // Коды, при которых повтор той же операции гарантированно даёт тот же ответ сервера.
-  const TERMINAL_BLOCKED_CODES = ['STALE_REVISION', 'OWNERSHIP', 'MALFORMED_OPERATION'];
+  const TERMINAL_BLOCKED_CODES = ['STALE_REVISION', 'OWNERSHIP', 'MALFORMED_OPERATION', 'ALREADY_EXISTS', 'DELETED', 'NOT_FOUND'];
   const DIVERGED_COUNT_FORMS: [string, string, string] = ['запись', 'записи', 'записей'];
 
   const [deleteStage, setDeleteStage] = useState(0);

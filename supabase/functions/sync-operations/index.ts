@@ -23,7 +23,7 @@ const json = (body: unknown, status = 200) =>
 
 // --- initData HMAC (порт src/server/initData.ts; наружу — только userId|null) ---
 const encoder = new TextEncoder();
-async function hmacSha256(key: Uint8Array, message: string): Promise<Uint8Array> {
+async function hmacSha256(key: Uint8Array<ArrayBuffer>, message: string): Promise<Uint8Array<ArrayBuffer>> {
   const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, encoder.encode(message)));
 }
@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
     const userId = await validUserId(initData);
     if (userId === null) return ack("rejected", { errorCode: "BAD_SIGNATURE" }, 401);
     const idem = req.headers.get("Idempotency-Key") ?? op.operationId;
-    if (!op.entityId || !op.kind || !idem) return ack("rejected", { errorCode: "MALFORMED_OPERATION" }, 400);
+    if (!op.entityId || !op.kind || !idem) return ack("rejected", { errorCode: "MALFORMED_OPERATION" });
 
     const { data: seen } = await supabase
       .from("sync_operations").select("operation_id, revision_out").eq("operation_id", idem).maybeSingle();
@@ -136,8 +136,10 @@ Deno.serve(async (req) => {
         entry_id: op.entityId, user_id: userId, revision: 1, deleted: false, payload: op.payload ?? {},
       });
       if (error) return ack("rejected", { errorCode: "DB_ERROR" }, 500);
-      await ledger(1);
-      return ack("accepted", { revision: 1 });
+      // Ошибка журнала не откатывает запись: ack остаётся accepted (иначе клиент соврёт сам себе),
+      // но LEDGER_WRITE_FAILED в errorCode — сигнал: идемпотентность этой операции держится на ALREADY_EXISTS/STALE_REVISION.
+      const { error: le1 } = await ledger(1);
+      return ack("accepted", le1 ? { revision: 1, errorCode: "LEDGER_WRITE_FAILED" } : { revision: 1 });
     }
 
     if (!cur) return ack("rejected", { errorCode: "NOT_FOUND" });
@@ -159,8 +161,8 @@ Deno.serve(async (req) => {
         };
     const { error } = await supabase.from("entries").update(patch).eq("entry_id", op.entityId);
     if (error) return ack("rejected", { errorCode: "DB_ERROR" }, 500);
-    await ledger(next);
-    return ack("accepted", { revision: next });
+    const { error: le2 } = await ledger(next);
+    return ack("accepted", le2 ? { revision: next, errorCode: "LEDGER_WRITE_FAILED" } : { revision: next });
   }
 
   return json({ error: "ROUTE_NOT_FOUND" }, 404);
