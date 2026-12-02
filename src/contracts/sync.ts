@@ -42,6 +42,16 @@ export interface SyncAcknowledgement {
   errorCode?: string;
 }
 
+// Серверная запись для восстановления (ADR 0004): payload — последняя подтверждённая
+// версия, deleted — tombstone delete/reverse. Локальных несинхронизированных правок здесь нет.
+export interface ServerEntryRecord {
+  entryId: EntityId;
+  revision: number;
+  deleted: boolean;
+  updatedAt: IsoDateTime;
+  payload: Partial<CreateEntryPayload>;
+}
+
 export interface EntryAmount {
   value: number;
   unit: 'ml' | 'mg' | 'g' | string;

@@ -20,7 +20,7 @@ function json(res, code, body) {
 }
 
 export function createMockSyncServer(options = {}) {
-  const state = { revisions: new Map(), seen: SEEN, requests: [] };
+  const state = { revisions: new Map(), seen: SEEN, entries: new Map(), requests: [] };
   const force = options.force ?? null;
 
   const server = createServer(async (req, res) => {
@@ -36,6 +36,12 @@ export function createMockSyncServer(options = {}) {
 
     if (req.method === 'GET' && req.url === '/api/health') {
       json(res, 200, { ok: true, handled: state.requests.length });
+      return;
+    }
+
+    if (req.method === 'GET' && req.url?.startsWith('/api/sync/entries')) {
+      if (!req.headers['x-telegram-init-data']) { json(res, 401, { error: 'missing_init_data' }); return; }
+      json(res, 200, { entries: [...state.entries.values()] });
       return;
     }
 
@@ -93,6 +99,16 @@ export function createMockSyncServer(options = {}) {
     const revision = (state.revisions.get(operation.entityId) ?? 0) + 1;
     state.revisions.set(operation.entityId, revision);
     if (key) state.seen.set(key, revision);
+    // Проекция живой сущности — как entries в проде: delete/reverse — tombstone, update — слияние payload.
+    const previous = state.entries.get(operation.entityId);
+    const tombstone = operation.kind === 'delete' || operation.kind === 'reverse';
+    state.entries.set(operation.entityId, {
+      entryId: operation.entityId,
+      revision,
+      deleted: tombstone,
+      updatedAt: new Date().toISOString(),
+      payload: tombstone ? (previous?.payload ?? {}) : { ...(previous?.payload ?? {}), ...operation.payload }
+    });
     ack('accepted', { revision });
   });
 
