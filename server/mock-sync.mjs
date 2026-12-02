@@ -39,14 +39,33 @@ export function createMockSyncServer(options = {}) {
       return;
     }
 
-    if (req.method === 'GET' && req.url?.startsWith('/api/sync/entries')) {
-      if (!req.headers['x-telegram-init-data']) { json(res, 401, { error: 'missing_init_data' }); return; }
-      json(res, 200, { entries: [...state.entries.values()] });
+    const url = new URL(req.url, 'http://local');
+
+    // Роутинг зеркалит Edge Function: явные пути, пинг читает «активность», 404 — ROUTE_NOT_FOUND.
+    if (req.method === 'GET' && url.pathname === '/') {
+      json(res, 200, { status: 'ok', operations: state.seen.size });
       return;
     }
 
-    if (req.method !== 'POST' || !req.url?.startsWith('/api/sync/operations')) {
-      json(res, 404, { error: 'not_found' });
+    if (req.method === 'GET' && url.pathname === '/api/sync/entries') {
+      const initData = req.headers['x-telegram-init-data'];
+      if (!initData) { json(res, 401, { error: 'MISSING_INIT_DATA' }); return; }
+      // Структурная «подделка» (HMAC живёт только в реальной функции): требуем hash= и user=,
+      // dev-заглушка допускается — как VITE_ALLOW_DEV_INITDATA в клиенте.
+      if (initData !== 'dev-init-data' && !(initData.includes('hash=') && initData.includes('user='))) {
+        json(res, 401, { error: 'BAD_SIGNATURE' });
+        return;
+      }
+      const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '0', 10) || 0);
+      const limit = Math.min(500, Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '500', 10) || 500));
+      const ordered = [...state.entries.values()].sort((a, b) =>
+        String(a.payload?.occurredAt ?? '').localeCompare(String(b.payload?.occurredAt ?? '')) || a.entryId.localeCompare(b.entryId));
+      json(res, 200, { entries: ordered.slice(offset, offset + limit) });
+      return;
+    }
+
+    if (req.method !== 'POST' || url.pathname !== '/api/sync/operations') {
+      json(res, 404, { error: 'ROUTE_NOT_FOUND' });
       return;
     }
 
@@ -102,12 +121,18 @@ export function createMockSyncServer(options = {}) {
     // Проекция живой сущности — как entries в проде: delete/reverse — tombstone, update — слияние payload.
     const previous = state.entries.get(operation.entityId);
     const tombstone = operation.kind === 'delete' || operation.kind === 'reverse';
+    const merged = { ...(previous?.payload ?? {}), ...operation.payload };
+    // Как реальная функция: update приносит {timestamp, notes} → нормализуем в occurredAt.
+    if (!tombstone && operation.kind === 'update' && operation.payload?.timestamp) {
+      merged.occurredAt = operation.payload.timestamp;
+      delete merged.timestamp;
+    }
     state.entries.set(operation.entityId, {
       entryId: operation.entityId,
       revision,
       deleted: tombstone,
       updatedAt: new Date().toISOString(),
-      payload: tombstone ? (previous?.payload ?? {}) : { ...(previous?.payload ?? {}), ...operation.payload }
+      payload: tombstone ? (previous?.payload ?? {}) : merged
     });
     ack('accepted', { revision });
   });
