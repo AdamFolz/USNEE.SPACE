@@ -75,4 +75,63 @@ describe('Progress summary', () => {
     const summary = await screen.findByRole('region', { name: 'Сводка' });
     expect(within(summary).getByText('За выбранный период записей нет.')).toBeInTheDocument();
   });
+
+  it('renders the insights section with an honest note when data is poor', async () => {
+    mockedEntries.mockResolvedValue([]);
+    renderProgress();
+    const insights = await screen.findByRole('region', { name: 'Инсайты' });
+    expect(within(insights).getByText(/Мало данных за 7 дней, чтобы что-то сказать/)).toBeInTheDocument();
+  });
+
+  it('surfaces a mood correlation from stored entries and moods', async () => {
+    const now = Date.now();
+    const DAY = 24 * 60 * 60 * 1000;
+    mockedEntries.mockResolvedValue([
+      { ...baseEntry, id: 'e1', substanceId: 'meph', timestamp: now - DAY, triggerId: 'stress' },
+      { ...baseEntry, id: 'e2', substanceId: 'meph', timestamp: now - 2 * DAY, triggerId: 'stress' },
+      { ...baseEntry, id: 'e3', substanceId: 'meph', timestamp: now - 3 * DAY, triggerId: 'boredom' },
+      { ...baseEntry, id: 'e4', substanceId: 'meph', timestamp: now - 4 * DAY }
+    ]);
+    mockedMoods.mockResolvedValue([
+      { id: 'm1', timestamp: now - DAY, mood: 'depressed', intensity: 3 },
+      { id: 'm2', timestamp: now - 2 * DAY, mood: 'anxious', intensity: 3 },
+      { id: 'm3', timestamp: now - 5 * DAY, mood: 'good', intensity: 3 },
+      { id: 'm4', timestamp: now - 6 * DAY, mood: 'neutral', intensity: 3 }
+    ]);
+    renderProgress();
+    const insights = await screen.findByRole('region', { name: 'Инсайты' });
+    expect(within(insights).getByText('В дни с записью самочувствие по отметкам ниже, чем в дни без.')).toBeInTheDocument();
+    expect(within(insights).getByText(/Что совпало в твоих отметках/)).toBeInTheDocument();
+  });
+
+  it('never shows a rating or moral verdict in insights', async () => {
+    const now = Date.now();
+    const DAY = 24 * 60 * 60 * 1000;
+    mockedEntries.mockResolvedValue(
+      Array.from({ length: 40 }, (_, i) => ({
+        ...baseEntry,
+        id: `e${i}`,
+        substanceId: 'meph',
+        timestamp: now - i * 0.4 * DAY,
+        triggerId: i % 3 === 0 ? 'stress' : 'boredom'
+      }))
+    );
+    mockedMoods.mockResolvedValue(
+      Array.from({ length: 20 }, (_, i) => ({ id: `m${i}`, timestamp: now - i * 0.8 * DAY, mood: 'depressed' as const, intensity: 2 }))
+    );
+    mockedSleep.mockResolvedValue(
+      Array.from({ length: 12 }, (_, i) => ({
+        id: `s${i}`,
+        startTime: now - i * DAY - 8 * 60 * 60 * 1000,
+        endTime: now - i * DAY,
+        duration: (i % 2 === 0 ? 4 : 9) * 60 * 60 * 1000
+      }))
+    );
+    renderProgress();
+    const insights = await screen.findByRole('region', { name: 'Инсайты' });
+    const text = insights.textContent ?? '';
+    for (const banned of ['плохо', 'молодец', 'сорвал', 'трезв', 'тебе стоит', 'поможет', 'безопасн', 'NaN', 'Infinity']) {
+      expect(text.toLowerCase()).not.toContain(banned.toLowerCase());
+    }
+  });
 });

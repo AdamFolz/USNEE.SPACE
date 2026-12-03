@@ -31,6 +31,7 @@ import { useAppStore } from '../stores/appStore';
 import { hapticNotification } from '../integrations/telegram';
 import { trackEvent } from '../integrations/analytics';
 import { ConfettiBurst } from '../components/ConfettiBurst';
+import { InsightsPanel } from '../components/insights/InsightsPanel';
 import { Button, Surface, TopBar } from '../components/ui';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -253,6 +254,8 @@ export function Progress() {
               </Surface>
             ))}
           </div>
+
+          <InsightsPanel entries={entries} moods={moods} sleep={sleep} />
 
           <Surface className="p-4">
             <div className="flex items-center gap-2">
