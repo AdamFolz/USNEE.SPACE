@@ -9,7 +9,7 @@
 | A `@` | 185.199.108.153, .109.153, .110.153, .111.153 | ✅ в зоне |
 | CNAME `www` | adamfolz.github.io | ✅ в зоне |
 | MX `@` | 0 mx1.spacemail.com, 0 mx2.spacemail.com | ✅ в зоне (добавлено 23.11, TTL 30 min) |
-| TXT `_dmarc` | v=DMARC1; p=none; rua=mailto:seksov@proton.me | ✅ в зоне |
+| TXT `_dmarc` | v=DMARC1; p=none; rua=mailto:<почта владельца, только локально> | ✅ в зоне |
 | TXT `@` (SPF) | v=spf1 include:spf.spacemail.com ~all | ✅ в зоне (значение из официального блога Spaceship, не выдумано) |
 | TXT `spacemail._domainkey` (DKIM) | — | ❌ NXDOMAIN |
 

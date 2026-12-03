@@ -5,8 +5,8 @@
 - **Сайт лежит: DNS-зона usnee.space снесена до парковки.** Авторитативные `launch1/launch2.spaceship.net` отдают на apex только две парковочные A: `18.236.27.87`, `44.232.4.155`. `www` — NXDOMAIN, TXT — нет вообще (SPF, DMARC, DKIM отсутствуют), `spacemail._domainkey` и `_dmarc` — NXDOMAIN, `_github-pages-challenge-adamfolz` — нет. Уцелели только MX `mx1/mx2.spacemail.com` (ими управляет интеграция Spacemail). HTTP apex → 200, `Server: openresty/1.31.8.1`, 9255 байт парковочной страницы; HTTPS apex → таймаут (сертификата на парковочном IP нет). Восстановление — см. `DNS-RESTORE.md`: владелец в панели Spaceship.
 - **Сторона GitHub Pages цела**: `gh api repos/AdamFolz/USNEE.SPACE/pages` → `cname=usnee.space`, `https_enforced=true`, `build_type=workflow`, `https_certificate.state=approved`, `domains=["usnee.space"]`, `expires_at=2027-02-06`, `pending_domain_unverified_at=null`. На GitHub ничего переделывать не нужно — хватит вернуть A/CNAME в DNS.
 - **История зоны утеряна**: экспорта зоны нет ни в workspace, ни в `M:\REPO GET HUY.B`; значения SPF/DKIM нигде не записаны. Восстанавливать только из панели Spacemail или перевыпуском DKIM — не по памяти.
-- **VPS `201.3.225.93` фактически мёртв для HTTP**: ping проходит, TCP 22/80/443 формально открыты, но HTTPS и HTTP не отвечают (timeout, код 000). Использовать нельзя.
-- **Домены блупринта мертвы**: `seksov.love` и `api.seksov.love` — NXDOMAIN (nslookup 8.8.8.8).
+- **VPS `<VPS-IP, только локально>` фактически мёртв для HTTP**: ping проходит, TCP 22/80/443 формально открыты, но HTTPS и HTTP не отвечают (timeout, код 000). Использовать нельзя.
+- **Домены блупринта мертвы**: `<старый домен>` и `<старый api-домен>` — NXDOMAIN (nslookup 8.8.8.8).
 - Бэкенд не развёрнут: `VITE_API_BASE_URL` пуст, транспорт выключен, outbox локальный (см. API-CONTRACT.md).
 
 ## Предыдущий замер (21.11.2026, до сноса зоны)
@@ -23,7 +23,7 @@
 - Backend: FastAPI 0.109 + Uvicorn, SQLAlchemy 2 async, asyncpg, Alembic, pydantic-settings.
 - БД: PostgreSQL 16 (том `postgres_data`, `pgcrypto`), Redis 7 (кэш/сессии, RDB, `allkeys-lru`).
 - Бот: aiogram 3.4, long-polling (webhook при 1000+ пользователей).
-- Прокси: Nginx + certbot, домены `seksov.love` и `api.seksov.love` *(устарело: NXDOMAIN; актуальный домен — usnee.space)*.
+- Прокси: Nginx + certbot, домены `<старый домен>` и `<старый api-домен>` *(устарело: NXDOMAIN; актуальный домен — usnee.space)*.
 - Контейнеры: docker-compose, отдельные непривилегированные пользователи, healthcheck.
 - Бэкап: `pg_dump` по cron 04:00 + rclone на внешний диск, проверка восстановлением.
 - Наблюдение: health-check каждые 5 минут, алерты в Telegram, logrotate.
@@ -45,7 +45,7 @@
 1. **Shared-хостинг Cloud4Box не подходит** для полного стека: нет Docker, нет long-polling процессов, PostgreSQL недоступен.
 2. **Гибрид (фронт на шаред, бэк и бот на VPS)** — рабочий обход, но два места эксплуатации.
 3. **Рекомендация отчёта — один VPS** (Вариант A), 2 vCPU / 4 ГБ / 60 ГБ, с UFW, fail2ban, отдельным пользователем БД.
-4. Текущий VPS `201.3.225.93` (1.9 ГБ RAM) для полного стека слаб: хватит только на бота или прокси. *(Проверка 21.11.2026: HTTP/HTTPS не отвечают — VPS непригоден даже для этого.)*
+4. Текущий VPS `<VPS-IP, только локально>` (1.9 ГБ RAM) для полного стека слаб: хватит только на бота или прокси. *(Проверка 21.11.2026: HTTP/HTTPS не отвечают — VPS непригоден даже для этого.)*
 
 ## Что нужно для запуска синхронизации
 
@@ -61,7 +61,7 @@
 
 ## Открытые вопросы
 
-- Домен API: нужен новый поддомен к `usnee.space` (например `api.usnee.space`) — `seksov.love` мёртв.
+- Домен API: нужен новый поддомен к `usnee.space` (например `api.usnee.space`) — `<старый домен>` мёртв.
 - 152-ФЗ: нужен ли хостинг в РФ.
 - Кто владелец VPS и оплаты. Кандидат замены: bit.hosting BitCore [NL] $9/мес (2 vCPU / 4 ГБ / 40 ГБ NVMe, крипто-оплата) — баланс аккаунта $0, пополнение за владельцем.
 - РФ-троттлинг зарубежных хостингов: с 09.06.2025 ISP обрезают передачу после 16 КБ ассетов Cloudflare (также затронуты Hetzner/DO/OVH) — проверять доступность NL-хостинга из РФ перед покупкой.

@@ -2,7 +2,7 @@
 
 > **Статус: частично устарел (01.12.2026).** §2 (выбор платформы) перекрыт [ADR 0003](../adr/0003-supabase-sync-backend.md): бэкенд синка — Supabase Frankfurt, не VPS bit.hosting и не Workers+D1. §1 (спека валидации initData) и §3 (минимум первого запуска) актуальны; эталонная реализация — `src/server/initData.ts` + `supabase/functions/sync-operations/index.ts`.
 
-Проектное решение, без реализации. Опора: `API-CONTRACT.md`, ADR 0001, Telegram Bot Developer Terms §4.4(e) («security checks для WebAppData» — платформенное требование), образец SEKSOV `web.py`.
+Проектное решение, без реализации. Опора: `API-CONTRACT.md`, ADR 0001, Telegram Bot Developer Terms §4.4(e) («security checks для WebAppData» — платформенное требование), личный образец (вне репо) `web.py`.
 
 ## 1. Валидация Telegram initData (HMAC-SHA256) — спека
 
@@ -13,22 +13,22 @@
 1. Распарсить query-string с сохранением пустых значений (`parse_qsl keep_blank_values=True`).
 2. Извлечь и удалить поле `hash`. Если `hash` отсутствует → 401.
 3. Собрать `data_check_string`: все оставшиеся пары `key=value`, отсортированные по ключу (byte-order), соединённые `\n`.
-4. Вычислить секрет: `secret_key = HMAC_SHA256(key="WebAppData", msg=bot_token)` — **ключ именно строка "WebAppData", сообщение — токен бота** (порядок важен; образец SEKSOV web.py:22–36 делает верно).
+4. Вычислить секрет: `secret_key = HMAC_SHA256(key="WebAppData", msg=bot_token)` — **ключ именно строка "WebAppData", сообщение — токен бота** (порядок важен; личный образец (вне репо) web.py:22–36 делает верно).
 5. Вычислить `calculated = HMAC_SHA256(key=secret_key, msg=data_check_string).hexdigest()`.
 6. Сравнить `calculated` и полученный `hash` **constant-time** (`hmac.compare_digest`). Неравенство → 401.
-7. Проверить срок: `auth_date` (unix seconds) — `now - auth_date <= TTL`. **TTL обязателен** (API-CONTRACT.md требует «HMAC и срок»; образец SEKSOV TTL НЕ проверяет — дыра образца, в спеке закрыта). Рекомендация: TTL 24 ч для сессии Mini App; повторная валидация при каждом запросе синхронизации. Просрочен → 401 с кодом `INITDATA_EXPIRED`, клиент перезапускает Mini App для свежего initData.
+7. Проверить срок: `auth_date` (unix seconds) — `now - auth_date <= TTL`. **TTL обязателен** (API-CONTRACT.md требует «HMAC и срок»; личный образец (вне репо) TTL НЕ проверяет — дыра образца, в спеке закрыта). Рекомендация: TTL 24 ч для сессии Mini App; повторная валидация при каждом запросе синхронизации. Просрочен → 401 с кодом `INITDATA_EXPIRED`, клиент перезапускает Mini App для свежего initData.
 8. Извлечь `user` (JSON) → `user.id` как идентификатор владельца данных. Отсутствует/не парсится → 401.
 
 ### Требования к реализации
 
 - Токен бота — только из окружения (`TELEGRAM_BOT_TOKEN`), никогда в коде/репо/логах (Developer Terms §4.5).
 - Ошибки валидации не раскрывают причину наружу beyond кода (не логировать initData/hash).
-- Dev-режим (`VITE_ALLOW_DEV_INITDATA=1`, mock-sync) — отдельный флаг сервера, в production выключен; образец SEKSOV `resolve_telegram_user_id` допускает dev_user_id только при web_dev_mode — перенять.
+- Dev-режим (`VITE_ALLOW_DEV_INITDATA=1`, mock-sync) — отдельный флаг сервера, в production выключен; личный образец (вне репо) `resolve_telegram_user_id` допускает dev_user_id только при web_dev_mode — перенять.
 - Rate limit: ≤50 ops/сек/пользователь (API-CONTRACT.md минимум первого запуска).
 - Идемпотентность: таблица операций с unique `operationId`; повтор → `status:"duplicate"` (уже в контракте).
 - Ответ обязан быть `SyncAcknowledgement` с operationId+entityId, иначе клиент считает `INVALID_SERVER_RESPONSE`.
 
-### Псевдокод (Python, стиль образца SEKSOV + TTL)
+### Псевдокод (Python, стиль личного образца (вне репо) + TTL)
 
 ```python
 def validate_init_data(init_data: str, bot_token: str, ttl_seconds: int = 86400) -> dict:
@@ -63,7 +63,7 @@ def validate_init_data(init_data: str, bot_token: str, ttl_seconds: int = 86400)
 - **РФ-троттлинг Cloudflare**: официальный блог Cloudflare 26.06.2025 — с 09.06.2025 российские ISP (Ростелеком, Мегафон, Вымпелком, МТС, МГТС) обрезают передачу после первых **16 КБ** любого ассета, injected packets/reset/timeout, все протоколы HTTP/1.1, HTTP/2, HTTP/3 QUIC. Cloudflare не может это починить. Также затронуты Hetzner, DigitalOcean, OVH. Источник: https://blog.cloudflare.com/russian-internet-users-are-unable-to-access-the-open-internet
 - РКН 07.11.2024 рекомендовал отказаться от Cloudflare CDN (pravo.ru).
 - **bit.hosting BitCore [NL]**: 2 vCore / 4 ГБ RAM ECC / 40 ГБ NVMe / ~150 Mbit/s / 1 IPv4 / KVM / unlimited traffic / Amsterdam / **$9.00/мес**, оплата BTC/ETH/USDT, скидки 5/10/15% за 3/6/12 мес. Источник: https://bit.hosting/en/vps-crypto. Баланс аккаунта $0 (из брифа; проверка только в биллинге владельца).
-- Текущий VPS 201.3.225.93 мёртв для HTTP (TCP открыт, сервис молчит) — см. INFRASTRUCTURE.md.
+- Текущий VPS <VPS-IP, только локально> мёртв для HTTP (TCP открыт, сервис молчит) — см. INFRASTRUCTURE.md.
 - Аудитория USNEE — РФ-пользователи Telegram Mini App (основной рынок на старте).
 
 ### Сравнение
@@ -93,8 +93,8 @@ def validate_init_data(init_data: str, bot_token: str, ttl_seconds: int = 86400)
 
 ### Что НЕ делать
 
-- Не размещать API на текущем VPS 201.3.225.93 (мёртв).
-- Не использовать seksov.love/api.seksov.love (NXDOMAIN). Новый поддомен: `api.usnee.space` (DNS у владельца домена).
+- Не размещать API на текущем VPS <VPS-IP, только локально> (мёртв).
+- Не использовать <старый домен>/<старый api-домен> (NXDOMAIN). Новый поддомен: `api.usnee.space` (DNS у владельца домена).
 - Не хранить токены/ключи в репо (см. инструкцию токена, п.13).
 
 ## 3. Минимум первого запуска (из API-CONTRACT.md, без изменений)
