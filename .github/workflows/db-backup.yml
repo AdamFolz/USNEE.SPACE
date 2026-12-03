@@ -1,0 +1,100 @@
+name: Postgres backup (pg_dump)
+
+# ADR 0003 «Последствия»: резервное копирование не входит в free-тариф Supabase.
+# Дампаем сами по расписанию: pg_dump -> openssl (AES-256-CBC + PBKDF2) -> artifact.
+# Открытый текст никуда не уходит: без BACKUP_KEY job падает, а не выкладывает дамп.
+#
+# Секреты (репозиторий AdamFolz/USNEE.SPACE):
+#   POSTGRES_URL — строка подключения к базе (Settings → Database → Connection string,
+#                  pooler-URI тоже годится; нужен выбор на чтение всей схемы)
+#   BACKUP_KEY   — passphrase шифрования, своя строка, НЕ пароль от Supabase
+#
+# Установка:
+#   gh secret set POSTGRES_URL < connection-string.txt
+#   gh secret set BACKUP_KEY   < backup-passphrase.txt
+#
+# Что это НЕ такое: это не disaster-recovery «для пользователя». Дамп лежит в GitHub,
+# доступ к нему — тот же круг, что и к репо. Для восстановления чужих данных этот
+# файл не использовать.
+
+on:
+  schedule:
+    - cron: '30 3 * * *' # 03:30 UTC ежедневно
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pg-backup
+  cancel-in-progress: false
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Guard secrets
+        env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+        run: |
+          test -n "$POSTGRES_URL" || { echo "::error::secret POSTGRES_URL не задан — см. заголовок файла"; exit 1; }
+          test -n "$BACKUP_KEY"   || { echo "::error::secret BACKUP_KEY не задан — шифровать нечем, plaintext не выкладываем"; exit 1; }
+
+      - name: Install postgres client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Dump (custom format, single transaction)
+        env:
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+        run: |
+          mkdir -p out
+          stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "stamp=$stamp" >> "$GITHUB_ENV"
+          pg_dump "$POSTGRES_URL" \
+            --format=custom \
+            --compress=6 \
+            --no-owner \
+            --no-privileges \
+            --single-transaction \
+            --file out/usnee-$stamp.dump
+          ls -l out
+          # пустой дам = база не читается, а не «данных нет»
+          test -s out/usnee-$stamp.dump
+
+      - name: Verify dump is readable
+        run: pg_restore --list "out/usnee-$stamp.dump" > out/contents.txt
+
+      - name: Encrypt
+        env:
+          BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+        run: |
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -pass env:BACKUP_KEY \
+            -in "out/usnee-$stamp.dump" \
+            -out "usnee-$stamp.dump.enc"
+          rm -rf out
+          ls -l "usnee-$stamp.dump.enc"
+
+      - name: Upload encrypted dump
+        # pinning по SHA, тег в комментарии (то же соглашение, что в deploy.yml)
+        uses: actions/upload-artifact@6f51ac03b9356f520e9adb1b1b7802705f340c2b # v4.5.0
+        with:
+          name: usnee-pgdump-${{ env.stamp }}
+          path: usnee-${{ env.stamp }}.dump.enc
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Decrypt check (round-trip на артефакте)
+        env:
+          BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+            -pass env:BACKUP_KEY \
+            -in "usnee-$stamp.dump.enc" -out roundtrip.dump
+          pg_restore --list roundtrip.dump > /dev/null
+          echo "round-trip ok"
