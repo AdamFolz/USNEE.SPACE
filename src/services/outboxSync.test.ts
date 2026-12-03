@@ -1,122 +1,302 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntrySyncRecord } from '../contracts/persistence';
 import type { OutboxOperation } from '../contracts/sync';
 import {
-  acknowledgeOutboxOperation,
-  claimOutboxOperation,
-  failOutboxOperation,
-  getDueOutboxOperations
+  closeDB,
+  getDB,
+  getDueOutboxOperations,
+  getEntrySync,
+  getOutboxOperations
 } from '../utils/db';
 import { flushEntryOutbox, statusFromAcknowledgement } from './outboxSync';
 
-vi.mock('../utils/db', () => ({
-  acknowledgeOutboxOperation: vi.fn(),
-  claimOutboxOperation: vi.fn(),
-  failOutboxOperation: vi.fn(),
-  getDueOutboxOperations: vi.fn()
-}));
+// БЕЗ vi.mock('../utils/db'): транспорт проверяется через настоящую IndexedDB
+// (fake-indexeddb из setup.ts). Мок обходил реальный контракт хранилища:
+// keyPath outbox=operationId / entrySync=entityId, состав транзакций,
+// состояние outbox/entrySync и divergedAt.
 
-const operation: OutboxOperation = {
-  operationId: 'op-1', entityId: 'entry-1', entityType: 'entry', kind: 'create',
-  baseRevision: 0, payload: { value: 1 }, createdAt: '2026-08-06T00:00:00.000Z', attempts: 0
-};
 const config = { apiBaseUrl: 'https://api.example.test', initData: 'signed-data' };
+const SERVER_TIME = '2026-08-06T00:00:01.000Z';
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(getDueOutboxOperations).mockResolvedValue([operation]);
-  vi.mocked(claimOutboxOperation).mockResolvedValue(undefined);
-  vi.mocked(acknowledgeOutboxOperation).mockResolvedValue(undefined);
-  vi.mocked(failOutboxOperation).mockResolvedValue(undefined);
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' }
+  });
+}
+
+function ackBody(overrides: Record<string, unknown> = {}) {
+  return {
+    operationId: 'op-1', entityId: 'entry-1', status: 'accepted',
+    revision: 1, serverTime: SERVER_TIME, ...overrides
+  };
+}
+
+async function seed(options: {
+  operationId?: string;
+  entityId?: string;
+  entityType?: OutboxOperation['entityType'];
+  kind?: OutboxOperation['kind'];
+  createdAt?: string;
+  attempts?: number;
+  sync?: Partial<EntrySyncRecord> | null;
+} = {}): Promise<void> {
+  const operationId = options.operationId ?? 'op-1';
+  const entityId = options.entityId ?? 'entry-1';
+  const operation: OutboxOperation = {
+    operationId, entityId, entityType: options.entityType ?? 'entry',
+    kind: options.kind ?? 'create', baseRevision: 0, payload: { value: 1 },
+    createdAt: options.createdAt ?? '2026-08-06T00:00:00.000Z',
+    attempts: options.attempts ?? 0
+  };
+  const database = await getDB();
+  await database.put('outbox', operation);
+  if (options.sync !== null) {
+    const sync: EntrySyncRecord = {
+      entityId, operationId, state: 'pending', revision: 0,
+      lastSyncedAt: '2026-08-01T00:00:00.000Z', ...options.sync
+    };
+    await database.put('entrySync', sync);
+  }
+}
+
+async function getOperation(operationId: string): Promise<OutboxOperation | undefined> {
+  return (await getDB()).get('outbox', operationId);
+}
+
+// Сброс через clear сторов, а не deleteDatabase: в threads-пуле файл делит
+// fake-indexeddb с соседями, чьи соединения закрыты только их closeDB —
+// delete зависает на blocked (тот же приём, что в restoreSync.test.ts).
+async function reset(): Promise<void> {
+  const database = await getDB();
+  const tx = database.transaction(['entries', 'outbox', 'batchMovements', 'entrySync'], 'readwrite');
+  await Promise.all([
+    tx.objectStore('entries').clear(),
+    tx.objectStore('outbox').clear(),
+    tx.objectStore('batchMovements').clear(),
+    tx.objectStore('entrySync').clear()
+  ]);
+  await tx.done;
+}
+
+beforeEach(reset);
+afterEach(() => {
+  vi.restoreAllMocks();
+  closeDB();
 });
 
-describe('entry outbox transport', () => {
-  it('does nothing without explicit backend configuration', async () => {
+describe('entry outbox transport — real IndexedDB contract', () => {
+  it('disabled: без конфига outbox не трогается и сеть не дёргается', async () => {
+    await seed({ sync: { divergedAt: '2026-08-05T00:00:00.000Z', revision: 2, state: 'local-only' } });
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
     expect(await flushEntryOutbox({ config: null, online: true })).toEqual({ status: 'disabled', processed: 0 });
-    expect(getDueOutboxOperations).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await getOperation('op-1')).toMatchObject({ attempts: 0 });
+    expect(await getEntrySync('entry-1')).toMatchObject({
+      state: 'local-only', revision: 2, divergedAt: '2026-08-05T00:00:00.000Z'
+    });
   });
 
-  it('sends Telegram auth and idempotency key, then acknowledges operation', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-      operationId: 'op-1', entityId: 'entry-1', status: 'accepted', revision: 1,
-      serverTime: '2026-08-06T00:00:01.000Z'
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  it('offline: оффлайн — до чтения очереди и сети не доходит', async () => {
+    await seed();
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    expect(await flushEntryOutbox({ config, online: false })).toEqual({ status: 'offline', processed: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await getOutboxOperations()).toHaveLength(1);
+  });
+
+  it('accepted: операция уходит из outbox, entrySync → synced, divergedAt снимается', async () => {
+    await seed({ sync: { revision: 2, state: 'local-only', divergedAt: '2026-08-05T00:00:00.000Z' } });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(ackBody()));
     expect(await flushEntryOutbox({ config, online: true })).toEqual({ status: 'complete', processed: 1 });
-    expect(fetchMock).toHaveBeenCalledWith('https://api.example.test/api/sync/operations', expect.objectContaining({
-      method: 'POST',
-      headers: expect.objectContaining({ 'X-Telegram-Init-Data': 'signed-data', 'Idempotency-Key': 'op-1' })
-    }));
-    expect(acknowledgeOutboxOperation).toHaveBeenCalledWith(expect.objectContaining({ status: 'accepted' }));
+    expect(fetchMock).toHaveBeenCalledWith('https://api.example.test/api/sync/operations',
+      expect.objectContaining({ method: 'POST', body: expect.stringContaining('"operationId":"op-1"') }));
+    // keyPath outbox = operationId: запись удалена по ключу операции
+    expect(await getOperation('op-1')).toBeUndefined();
+    expect(await getEntrySync('entry-1')).toMatchObject({
+      state: 'synced', revision: 1, lastSyncedAt: SERVER_TIME, errorCode: undefined
+    });
+    // Инвариант: успешный ack снимает осознанное расхождение
+    expect((await getEntrySync('entry-1'))?.divergedAt).toBeUndefined();
+    expect(await getDueOutboxOperations('2026-12-31T00:00:00.000Z')).toEqual([]);
   });
 
-  it('keeps failed operation for backoff retry and pauses ordering', async () => {
+  it('duplicate: тот же исход, что у accepted', async () => {
+    await seed({ sync: { revision: 2, divergedAt: '2026-08-05T00:00:00.000Z' } });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(ackBody({ status: 'duplicate', revision: 3 })));
+    expect(await flushEntryOutbox({ config, online: true })).toEqual({ status: 'complete', processed: 1 });
+    expect(await getOperation('op-1')).toBeUndefined();
+    expect(await getEntrySync('entry-1')).toMatchObject({ state: 'synced', revision: 3 });
+    expect((await getEntrySync('entry-1'))?.divergedAt).toBeUndefined();
+  });
+
+  it('network-fail: авторетрай — attempts++, окно backoff, blocked НЕ ставится', async () => {
+    await seed();
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('NETWORK_ERROR'));
-    expect(await flushEntryOutbox({ config, online: true })).toEqual({ status: 'paused', processed: 0, errorCode: 'NETWORK_ERROR' });
-    expect(failOutboxOperation).toHaveBeenCalledWith('op-1', 'NETWORK_ERROR', expect.any(String));
-    expect(acknowledgeOutboxOperation).not.toHaveBeenCalled();
-  });
-
-  it('rejects mismatched acknowledgements instead of losing the operation', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-      operationId: 'wrong', entityId: 'entry-1', status: 'accepted', serverTime: '2026-08-06T00:00:01.000Z'
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    expect((await flushEntryOutbox({ config, online: true })).status).toBe('paused');
-    expect(failOutboxOperation).toHaveBeenCalledWith('op-1', 'INVALID_SERVER_RESPONSE', expect.any(String));
-  });
-
-  it('pauses on conflict but keeps the acknowledgement', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-      operationId: 'op-1', entityId: 'entry-1', status: 'conflict', errorCode: 'REVISION_CONFLICT',
-      serverTime: '2026-08-06T00:00:01.000Z'
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    expect(await flushEntryOutbox({ config, online: true })).toEqual({
-      status: 'paused', processed: 1, errorCode: 'REVISION_CONFLICT'
+    expect(await flushEntryOutbox({ config, online: true }))
+      .toEqual({ status: 'paused', processed: 0, errorCode: 'NETWORK_ERROR' });
+    const operation = await getOperation('op-1');
+    expect(operation).toMatchObject({ attempts: 1, lastErrorCode: 'NETWORK_ERROR' });
+    expect(operation?.blocked).toBeUndefined();
+    expect(operation?.nextAttemptAt).toBeDefined();
+    expect(Date.parse(operation!.nextAttemptAt!)).toBeGreaterThan(Date.now() + 1000);
+    expect(await getEntrySync('entry-1')).toMatchObject({
+      state: 'failed', errorCode: 'NETWORK_ERROR', lastSyncedAt: '2026-08-01T00:00:00.000Z'
     });
-    expect(acknowledgeOutboxOperation).toHaveBeenCalledWith(expect.objectContaining({ status: 'conflict' }));
-    expect(failOutboxOperation).not.toHaveBeenCalled();
+    // Сетка backoff реальная: в окне — не берём, по истечении — снова в очереди
+    expect(await getDueOutboxOperations(new Date(Date.now() + 1000).toISOString())).toEqual([]);
+    expect((await getDueOutboxOperations(new Date(Date.now() + 5 * 60_000).toISOString()))
+      .map((op) => op.operationId)).toContain('op-1');
   });
 
-  it('pauses on rejected with its error code', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-      operationId: 'op-1', entityId: 'entry-1', status: 'rejected', errorCode: 'VALIDATION_FAILED',
-      serverTime: '2026-08-06T00:00:01.000Z'
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    expect(await flushEntryOutbox({ config, online: true })).toEqual({
-      status: 'paused', processed: 1, errorCode: 'VALIDATION_FAILED'
+  it('HTTP 5xx: код HTTP_500 в retry-окне, операция не потеряна', async () => {
+    await seed();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('gateway boom', { status: 500 }));
+    expect(await flushEntryOutbox({ config, online: true }))
+      .toEqual({ status: 'paused', processed: 0, errorCode: 'HTTP_500' });
+    expect((await getOperation('op-1'))?.blocked).toBeUndefined();
+    expect(await getOperation('op-1')).toMatchObject({ attempts: 1, lastErrorCode: 'HTTP_500' });
+    expect(await getEntrySync('entry-1')).toMatchObject({ state: 'failed', errorCode: 'HTTP_500' });
+  });
+
+  it('INVALID_SERVER_RESPONSE: чужой operationId — не ack, операция жива', async () => {
+    await seed();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(ackBody({ operationId: 'wrong' })));
+    expect(await flushEntryOutbox({ config, online: true }))
+      .toEqual({ status: 'paused', processed: 0, errorCode: 'INVALID_SERVER_RESPONSE' });
+    expect(await getOperation('op-1')).toMatchObject({ attempts: 1, lastErrorCode: 'INVALID_SERVER_RESPONSE' });
+    expect((await getOperation('op-1'))?.blocked).toBeUndefined();
+    // Claim успел перевести в syncing; fail-ветка вернула в failed, не в synced
+    expect(await getEntrySync('entry-1')).toMatchObject({ state: 'failed', errorCode: 'INVALID_SERVER_RESPONSE' });
+  });
+
+  it('INVALID_SERVER_RESPONSE: ok + не-JSON тело — тоже не ack', async () => {
+    await seed();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>login page</html>', { status: 200 }));
+    expect(await flushEntryOutbox({ config, online: true })).toMatchObject({
+      status: 'paused',
+      errorCode: 'INVALID_SERVER_RESPONSE'
     });
-    expect(acknowledgeOutboxOperation).toHaveBeenCalledWith(expect.objectContaining({ status: 'rejected' }));
+    expect(await getOperation('op-1')).toMatchObject({ attempts: 1 });
   });
 
-  it('completes on duplicate like an accepted sync', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-      operationId: 'op-1', entityId: 'entry-1', status: 'duplicate', revision: 3,
-      serverTime: '2026-08-06T00:00:01.000Z'
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    expect(await flushEntryOutbox({ config, online: true })).toEqual({ status: 'complete', processed: 1 });
-    expect(acknowledgeOutboxOperation).toHaveBeenCalledWith(expect.objectContaining({ status: 'duplicate' }));
+  it('conflict: outbox → blocked (без auto-retry), entrySync → conflicted, divergedAt остаётся', async () => {
+    await seed({ sync: { revision: 2, divergedAt: '2026-08-05T00:00:00.000Z' } });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(
+      ackBody({ status: 'conflict', revision: 3, errorCode: 'REVISION_CONFLICT' })));
+    expect(await flushEntryOutbox({ config, online: true }))
+      .toEqual({ status: 'paused', processed: 1, errorCode: 'REVISION_CONFLICT' });
+    const operation = await getOperation('op-1');
+    expect(operation?.blocked).toMatchObject({ errorCode: 'REVISION_CONFLICT' });
+    expect(operation?.blocked?.blockedAt).toEqual(expect.any(String));
+    expect(operation?.nextAttemptAt).toBeUndefined();
+    expect(operation?.lastErrorCode).toBe('REVISION_CONFLICT');
+    const sync = await getEntrySync('entry-1');
+    expect(sync).toMatchObject({ state: 'conflicted', revision: 3, errorCode: 'REVISION_CONFLICT' });
+    expect(sync?.divergedAt).toBe('2026-08-05T00:00:00.000Z'); // снимается только успешным ack
+    // blocked не участвует в авторетраях — даже с запасом по времени
+    expect(await getDueOutboxOperations('2026-12-31T00:00:00.000Z')).toEqual([]);
   });
 
-  it('aborts before first iteration — early return without touching the network', async () => {
+  it('rejected: outbox → blocked, entrySync → blocked, divergedAt остаётся', async () => {
+    await seed({ sync: { revision: 2, divergedAt: '2026-08-05T00:00:00.000Z' } });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(
+      ackBody({ status: 'rejected', revision: 3, errorCode: 'VALIDATION_FAILED' })));
+    expect(await flushEntryOutbox({ config, online: true }))
+      .toEqual({ status: 'paused', processed: 1, errorCode: 'VALIDATION_FAILED' });
+    expect((await getOperation('op-1'))?.blocked).toMatchObject({ errorCode: 'VALIDATION_FAILED' });
+    const sync = await getEntrySync('entry-1');
+    expect(sync).toMatchObject({ state: 'blocked', revision: 3, errorCode: 'VALIDATION_FAILED' });
+    expect(sync?.divergedAt).toBe('2026-08-05T00:00:00.000Z');
+    expect(await getDueOutboxOperations('2026-12-31T00:00:00.000Z')).toEqual([]);
+  });
+
+  it.each(['STALE_REVISION', 'OWNERSHIP', 'MALFORMED_OPERATION', 'ALREADY_EXISTS', 'DELETED', 'NOT_FOUND'])(
+    'терминальный код %s: blocked с этим кодом (UI по нему скрывает «Повторить»), в очередь не возвращается',
+    async (errorCode) => {
+      await seed();
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(
+        ackBody({ status: 'rejected', revision: 3, errorCode })));
+      expect(await flushEntryOutbox({ config, online: true }))
+        .toEqual({ status: 'paused', processed: 1, errorCode });
+      expect((await getOperation('op-1'))?.blocked).toMatchObject({ errorCode });
+      expect(await getEntrySync('entry-1')).toMatchObject({ state: 'blocked', errorCode });
+      expect(await getDueOutboxOperations('2026-12-31T00:00:00.000Z')).toEqual([]);
+    });
+
+  it('идемпотентность: Idempotency-Key = operationId; по сущности идёт только голова очереди', async () => {
+    await seed({ operationId: 'op-1', entityId: 'entry-1', kind: 'create', createdAt: '2026-08-06T00:00:00.000Z' });
+    await seed({ operationId: 'op-2', entityId: 'entry-1', kind: 'update', createdAt: '2026-08-06T01:00:00.000Z' });
+    await seed({ operationId: 'op-3', entityId: 'entry-2', createdAt: '2026-08-06T00:30:00.000Z' });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const sent = JSON.parse(String(init?.body)) as OutboxOperation;
+      return jsonResponse(ackBody({
+        operationId: sent.operationId, entityId: sent.entityId, status: 'accepted', revision: 1
+      }));
+    });
+    expect(await flushEntryOutbox({ config, online: true })).toEqual({ status: 'complete', processed: 2 });
+    const keys = fetchMock.mock.calls.map(([, init]) => (init?.headers as Record<string, string>)['Idempotency-Key']);
+    expect(keys).toEqual(['op-1', 'op-3']); // op-2 — не голова по entry-1, ждёт своего create
+    expect(await getOperation('op-1')).toBeUndefined();
+    expect(await getOperation('op-3')).toBeUndefined();
+    expect(await getOperation('op-2')).toMatchObject({ operationId: 'op-2', attempts: 0 });
+    // entrySync keyPath = entityId: у op-2 свой владелец строки синка, он не тронут
+    expect(await getEntrySync('entry-2')).toMatchObject({ state: 'synced', revision: 1 });
+  });
+
+  it('чужие entityType через entry-flush не едут', async () => {
+    await seed({ entityType: 'batch', sync: null });
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    expect(await flushEntryOutbox({ config, online: true })).toEqual({ status: 'complete', processed: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await getOperation('op-1')).toBeDefined();
+  });
+
+  it('limit: берётся только голова списка, остаток живёт в outbox', async () => {
+    await seed({ operationId: 'op-1', entityId: 'entry-1', createdAt: '2026-08-06T00:00:00.000Z' });
+    await seed({ operationId: 'op-2', entityId: 'entry-2', createdAt: '2026-08-06T00:01:00.000Z' });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const sent = JSON.parse(String(init?.body)) as OutboxOperation;
+      return jsonResponse(ackBody({ operationId: sent.operationId, entityId: sent.entityId }));
+    });
+    expect(await flushEntryOutbox({ config, online: true, limit: 1 })).toEqual({ status: 'complete', processed: 1 });
+    expect(await getOperation('op-1')).toBeUndefined();
+    expect(await getOperation('op-2')).toBeDefined();
+  });
+
+  it('abort до первой итерации: SYNC_ABORTED, claim не выполнен, хранилище нетронуто', async () => {
+    await seed();
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     const controller = new AbortController();
     controller.abort();
     expect(await flushEntryOutbox({ config, online: true, signal: controller.signal }))
       .toEqual({ status: 'paused', processed: 0, errorCode: 'SYNC_ABORTED' });
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(failOutboxOperation).not.toHaveBeenCalled();
+    expect(await getOperation('op-1')).toMatchObject({ attempts: 0 });
+    expect(await getEntrySync('entry-1')).toMatchObject({ state: 'pending' }); // не syncing — claim не трогал DB
   });
 
-  it('maps a mid-fetch abort to paused with a recorded backoff, not an ack', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-    }));
+  it('abort в середине fetch: AbortError как retry-ошибка, ack нет', async () => {
+    await seed();
+    let markFetchStarted: () => void = () => {};
+    const fetchStarted = new Promise<void>((resolve) => { markFetchStarted = resolve; });
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      markFetchStarted();
+      return new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        // abort мог прилететь до подписки — тогдаreject сразу, как живой fetch
+        if (!signal || signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    });
     const controller = new AbortController();
     const promise = flushEntryOutbox({ config, online: true, signal: controller.signal });
-    await new Promise((resolve) => setTimeout(resolve, 0)); // flush дошёл до fetch и ждёт
+    await fetchStarted; // flush гарантированно дошёл до fetch и ждёт
     controller.abort();
     expect(await promise).toEqual({ status: 'paused', processed: 0, errorCode: 'AbortError' });
-    expect(failOutboxOperation).toHaveBeenCalledWith('op-1', 'AbortError', expect.any(String));
-    expect(acknowledgeOutboxOperation).not.toHaveBeenCalled();
+    expect(await getOperation('op-1')).toMatchObject({ attempts: 1, lastErrorCode: 'AbortError' });
+    expect((await getOperation('op-1'))?.blocked).toBeUndefined();
+    expect(await getEntrySync('entry-1')).toMatchObject({ state: 'failed', errorCode: 'AbortError' });
   });
 });
 
@@ -128,7 +308,7 @@ describe('statusFromAcknowledgement', () => {
     revision: 2,
     lastSyncedAt: '2026-08-01T00:00:00.000Z'
   };
-  const ackBase = { operationId: 'op-1', entityId: 'entry-1', serverTime: '2026-08-06T00:00:01.000Z', revision: 3 };
+  const ackBase = { operationId: 'op-1', entityId: 'entry-1', serverTime: SERVER_TIME, revision: 3 };
 
   it('maps conflict to conflicted and keeps previous sync time', () => {
     const next = statusFromAcknowledgement({ ...ackBase, status: 'conflict', errorCode: 'REVISION_CONFLICT' }, existing);
@@ -149,7 +329,7 @@ describe('statusFromAcknowledgement', () => {
     for (const status of ['duplicate', 'accepted'] as const) {
       const next = statusFromAcknowledgement({ ...ackBase, status }, existing);
       expect(next.state).toBe('synced');
-      expect(next.lastSyncedAt).toBe('2026-08-06T00:00:01.000Z');
+      expect(next.lastSyncedAt).toBe(SERVER_TIME);
       expect(next.errorCode).toBeUndefined();
     }
   });
