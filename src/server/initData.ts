@@ -46,10 +46,19 @@ function fail(reason: InitDataFailureReason, authDate: number | null = null): In
   return { ok: false, reason, userId: null, authDate };
 }
 
+/**
+ *_ttl по умолчанию — 3600 с (п.8 фазы 1, было 86400).
+ * Риск: Telegram переиспользует одну строку initData между сессиями WebView, поэтому час — это
+ * верхняя граница «молча живого» транспорта; просрочка даёт 401 и синк встанет до переоткрытия
+ * приложения. Клиент обязан показать это текстом, а не тихим ретраем (см. outboxSync.ts).
+ * Серверное зеркало той же константы: INIT_DATA_TTL_SECONDS в supabase/functions/sync-operations/index.ts.
+ */
+export const INIT_DATA_DEFAULT_TTL_SECONDS = 3600;
+
 export async function validateInitData(
   initData: string,
   botToken: string,
-  ttlSeconds = 86400,
+  ttlSeconds: number = INIT_DATA_DEFAULT_TTL_SECONDS,
   now: number = Math.floor(Date.now() / 1000)
 ): Promise<InitDataResult> {
   try {

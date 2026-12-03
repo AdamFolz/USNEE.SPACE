@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateInitData } from './initData';
+import { INIT_DATA_DEFAULT_TTL_SECONDS, validateInitData } from './initData';
 
 const TOKEN = '123456:TEST-token_ABCDEF';
 const NOW = 1_700_000_000;
@@ -136,5 +136,22 @@ describe('validateInitData', () => {
   it('не бросает на мусорном вводе', async () => {
     await expect(validateInitData('%%%', TOKEN)).resolves.toMatchObject({ ok: false });
     await expect(validateInitData('', '')).resolves.toMatchObject({ ok: false, reason: 'invalid_input' });
+  });
+
+  // п.8 фазы 1: TTL по умолчанию урезан с 86400 до 3600.
+  it('TTL по умолчанию — 3600 с', () => {
+    expect(INIT_DATA_DEFAULT_TTL_SECONDS).toBe(3600);
+  });
+
+  it('по умолчанию принимает возраст 3600 с и отвергает 3601 с', async () => {
+    const atLimit = await validateInitData(await build(basePairs({ auth_date: String(NOW - 3600) })), TOKEN, undefined, NOW);
+    expect(atLimit.ok).toBe(true);
+    const pastLimit = await validateInitData(await build(basePairs({ auth_date: String(NOW - 3601) })), TOKEN, undefined, NOW);
+    expect(pastLimit).toMatchObject({ ok: false, reason: 'expired' });
+  });
+
+  it('явный ttl переопределяет дефолт (старые вызовы не ломаются)', async () => {
+    const result = await validateInitData(await build(basePairs({ auth_date: String(NOW - 7200) })), TOKEN, 86400, NOW);
+    expect(result.ok).toBe(true);
   });
 });
