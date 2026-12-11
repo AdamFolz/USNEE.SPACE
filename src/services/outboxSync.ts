@@ -5,6 +5,8 @@ import {
   acknowledgeOutboxOperation,
   claimOutboxOperation,
   failOutboxOperation,
+  pauseOutboxOperation,
+  resumeAuthBlockedOperations,
   getDueOutboxOperations
 } from '../utils/db';
 
@@ -18,6 +20,30 @@ export type SyncRunResult =
   | { status: 'offline'; processed: 0 }
   | { status: 'complete'; processed: number }
   | { status: 'paused'; processed: number; errorCode: string };
+
+/**
+ * Отказы аутентификации. Общее у них только одно: повтор с той же сессией
+ * бесполезен. Причины разные, поэтому код сохраняем как есть и разблокируем
+ * только при более новом auth_date в initData.
+ */
+export const AUTH_ERROR_CODES = [
+  'EXPIRED_INIT_DATA',
+  'MISSING_INIT_DATA',
+  'BAD_SIGNATURE',
+  'NO_USER',
+  'REPLAY_DETECTED'
+] as const;
+
+export function parseTelegramAuthDate(raw: string): number | null {
+  try {
+    const value = new URLSearchParams(raw).get('auth_date');
+    if (value === null) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.trunc(parsed) : null;
+  } catch {
+    return null;
+  }
+}
 
 // Литеральные обращения к import.meta.env: Vite подставляет их на сборке.
 // Через `import.meta.env[name]` значение в прод-бандле не подставляется.
@@ -54,7 +80,13 @@ async function sendOperation(operation: OutboxOperation, config: SyncTransportCo
   let body: unknown;
   try { body = await response.json(); }
   catch { throw new Error(response.ok ? 'INVALID_SERVER_RESPONSE' : `HTTP_${response.status}`); }
-  if (!response.ok) throw new Error(`HTTP_${response.status}`);
+  if (!response.ok) {
+    const errorCode = body && typeof body === 'object' && 'errorCode' in body
+      && typeof body.errorCode === 'string'
+      ? body.errorCode
+      : `HTTP_${response.status}`;
+    throw new Error(errorCode);
+  }
   if (!isAcknowledgement(body, operation)) throw new Error('INVALID_SERVER_RESPONSE');
   return body;
 }
@@ -73,6 +105,11 @@ export async function flushEntryOutbox(options: {
   if (!online) return { status: 'offline', processed: 0 };
   const config = options.config === undefined ? getSyncTransportConfig() : options.config;
   if (!config) return { status: 'disabled', processed: 0 };
+
+  // Само наличие конфига свежесть не доказывает: Telegram отдаёт одну строку
+  // initData всю сессию. Снимаем auth-блокировку только при новом auth_date.
+  const nowAuthDate = parseTelegramAuthDate(config.initData);
+  if (nowAuthDate !== null) await resumeAuthBlockedOperations(AUTH_ERROR_CODES, nowAuthDate);
 
   const operations = (await getDueOutboxOperations(new Date().toISOString()))
     .filter((operation) => operation.entityType === 'entry')
@@ -96,6 +133,13 @@ export async function flushEntryOutbox(options: {
       const reason = error instanceof DOMException
         ? error.name // DOMException: message неинформативен, имя — стабилизированный код
         : error instanceof Error && error.message ? error.message : 'NETWORK_ERROR';
+      if ((AUTH_ERROR_CODES as readonly string[]).includes(reason)) {
+        await pauseOutboxOperation(operation.operationId, reason, parseTelegramAuthDate(config.initData) ?? undefined);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('usnee:sync-auth-expired', { detail: { errorCode: reason } }));
+        }
+        return { status: 'paused', processed, errorCode: reason };
+      }
       const errorCode = reason;
       const attempt = operation.attempts + 1;
       await failOutboxOperation(operation.operationId, errorCode, new Date(Date.now() + retryDelayMs(attempt)).toISOString());

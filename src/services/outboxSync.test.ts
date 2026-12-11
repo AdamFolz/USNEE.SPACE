@@ -8,7 +8,7 @@ import {
   getEntrySync,
   getOutboxOperations
 } from '../utils/db';
-import { flushEntryOutbox, statusFromAcknowledgement } from './outboxSync';
+import { AUTH_ERROR_CODES, flushEntryOutbox, statusFromAcknowledgement } from './outboxSync';
 
 // БЕЗ vi.mock('../utils/db'): транспорт проверяется через настоящую IndexedDB
 // (fake-indexeddb из setup.ts). Мок обходил реальный контракт хранилища:
@@ -17,6 +17,20 @@ import { flushEntryOutbox, statusFromAcknowledgement } from './outboxSync';
 
 const config = { apiBaseUrl: 'https://api.example.test', initData: 'signed-data' };
 const SERVER_TIME = '2026-08-06T00:00:01.000Z';
+
+function authConfig(authDate: number) {
+  return {
+    apiBaseUrl: config.apiBaseUrl,
+    initData: `user=%7B%22id%22%3A1%7D&auth_date=${authDate}&hash=stub`
+  };
+}
+
+function rejectAuth(errorCode: string): Response {
+  return jsonResponse({
+    operationId: 'op-1', entityId: 'entry-1', status: 'rejected',
+    errorCode, serverTime: SERVER_TIME
+  }, 401);
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -157,6 +171,25 @@ describe('entry outbox transport — real IndexedDB contract', () => {
     expect((await getOperation('op-1'))?.blocked).toBeUndefined();
     expect(await getOperation('op-1')).toMatchObject({ attempts: 1, lastErrorCode: 'HTTP_500' });
     expect(await getEntrySync('entry-1')).toMatchObject({ state: 'failed', errorCode: 'HTTP_500' });
+  });
+
+  it('401 EXPIRED_INIT_DATA: blocked с исходным кодом, без авторетрая и без повторной отправки', async () => {
+    await seed();
+    const eventSpy = vi.spyOn(window, 'dispatchEvent');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(rejectAuth('EXPIRED_INIT_DATA'));
+    expect(await flushEntryOutbox({ config: authConfig(1000), online: true })).toEqual({
+      status: 'paused', processed: 0, errorCode: 'EXPIRED_INIT_DATA'
+    });
+    expect(eventSpy).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'usnee:sync-auth-expired',
+      detail: { errorCode: 'EXPIRED_INIT_DATA' }
+    }));
+    const operation = await getOperation('op-1');
+    expect(operation).toMatchObject({ attempts: 0, lastErrorCode: 'EXPIRED_INIT_DATA' });
+    expect(operation?.blocked).toMatchObject({ errorCode: 'EXPIRED_INIT_DATA', authDate: 1000 });
+    expect(operation?.nextAttemptAt).toBeUndefined();
+    expect(await getEntrySync('entry-1')).toMatchObject({ state: 'failed', errorCode: 'EXPIRED_INIT_DATA' });
+    expect(await getDueOutboxOperations('2026-12-31T00:00:00.000Z')).toEqual([]);
   });
 
   it('INVALID_SERVER_RESPONSE: чужой operationId — не ack, операция жива', async () => {
@@ -332,5 +365,83 @@ describe('statusFromAcknowledgement', () => {
       expect(next.lastSyncedAt).toBe(SERVER_TIME);
       expect(next.errorCode).toBeUndefined();
     }
+  });
+});
+
+describe('auth pause cycle — 401 → blocked → свежий initData → успешная синхронизация', () => {
+  it('та же сессия не разблокирует, более новая — разблокирует и отправляет операцию', async () => {
+    await seed();
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValue(jsonResponse(ackBody()))
+      .mockResolvedValueOnce(rejectAuth('EXPIRED_INIT_DATA'));
+
+    expect(await flushEntryOutbox({ config: authConfig(1000), online: true }))
+      .toMatchObject({ status: 'paused', errorCode: 'EXPIRED_INIT_DATA' });
+    expect(await getDueOutboxOperations('2026-12-31T00:00:00.000Z')).toEqual([]);
+
+    // Та же сессия: ни сети, ни разблокировки.
+    fetchMock.mockClear();
+    expect(await flushEntryOutbox({ config: authConfig(1000), online: true }))
+      .toEqual({ status: 'complete', processed: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await getOperation('op-1'))?.blocked).toMatchObject({ errorCode: 'EXPIRED_INIT_DATA', authDate: 1000 });
+
+    // Свежая сессия: операция возвращается в очередь и подтверждается сервером.
+    expect(await flushEntryOutbox({ config: authConfig(2000), online: true }))
+      .toEqual({ status: 'complete', processed: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await getOperation('op-1')).toBeUndefined();
+    expect(await getEntrySync('entry-1')).toMatchObject({ state: 'synced', revision: 1 });
+  });
+
+  it.each(AUTH_ERROR_CODES)('%s сохраняет исходный код в blocked', async (errorCode) => {
+    await seed();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(rejectAuth(errorCode));
+
+    expect(await flushEntryOutbox({ config: authConfig(1000), online: true }))
+      .toEqual({ status: 'paused', processed: 0, errorCode });
+    expect((await getOperation('op-1'))?.blocked).toMatchObject({ errorCode, authDate: 1000 });
+    expect(await getEntrySync('entry-1')).toMatchObject({ state: 'failed', errorCode });
+  });
+
+  it('не разблокирует другие типы blocked и не считает свежим тот же auth_date', async () => {
+    await seed();
+    const database = await getDB();
+    const foreign: OutboxOperation = {
+      operationId: 'op-foreign', entityId: 'entry-foreign', entityType: 'entry', kind: 'update',
+      baseRevision: 1, payload: {}, createdAt: '2026-08-06T00:00:00.000Z', attempts: 0,
+      blocked: { blockedAt: '2026-08-06T00:00:00.000Z', errorCode: 'OWNERSHIP', authDate: 1000 }
+    };
+    await database.put('outbox', foreign);
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(rejectAuth('BAD_SIGNATURE'))
+      .mockResolvedValue(jsonResponse(ackBody()));
+
+    await flushEntryOutbox({ config: authConfig(1000), online: true });
+    expect((await getOperation('op-1'))?.blocked?.errorCode).toBe('BAD_SIGNATURE');
+    expect((await getOperation('op-foreign'))?.blocked?.errorCode).toBe('OWNERSHIP');
+
+    // Ровно тот же auth_date — свежести нет, обе операции остаются заблокированными.
+    await flushEntryOutbox({ config: authConfig(1000), online: true });
+    expect((await getOperation('op-1'))?.blocked?.errorCode).toBe('BAD_SIGNATURE');
+    expect((await getOperation('op-foreign'))?.blocked?.errorCode).toBe('OWNERSHIP');
+
+    // Более новая сессия снимает только auth-блокировку.
+    await flushEntryOutbox({ config: authConfig(2000), online: true });
+    expect((await getOperation('op-foreign'))?.blocked?.errorCode).toBe('OWNERSHIP');
+    expect(await getOperation('op-1')).toBeUndefined();
+  });
+
+  it('401 с посторонним кодом остаётся авторетраем, а не auth-блокировкой', async () => {
+    await seed();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(rejectAuth('VALIDATION_FAILED'));
+
+    expect(await flushEntryOutbox({ config: authConfig(1000), online: true }))
+      .toMatchObject({ status: 'paused', errorCode: 'VALIDATION_FAILED' });
+    const operation = await getOperation('op-1');
+    expect(operation?.blocked).toBeUndefined();
+    expect(operation).toMatchObject({ attempts: 1, lastErrorCode: 'VALIDATION_FAILED' });
+    expect(operation?.nextAttemptAt).toBeDefined();
   });
 });

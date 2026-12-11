@@ -31,7 +31,9 @@ export function prepareRecordCommand(draft: QuickRecordDraft, batch?: Batch | nu
     id: entryId, substanceId: draft.substanceId!, substanceName: draft.substanceName,
     methodId: draft.methodId!, methodName: draft.methodName, timestamp: draft.occurredAt,
     dose: amount.value!, doseUnit: draft.amountUnit, methodDetails: draft.methodDetails ?? {},
-    notes: draft.notes, batchId: batch?.id, injectionSite: readInjectionSite(draft.methodDetails), alone: draft.alone, createdAt: now, updatedAt: now
+    notes: draft.notes, batchId: batch?.id, injectionSite: readInjectionSite(draft.methodDetails),
+    ...(draft.siteId ? { siteId: draft.siteId } : {}),
+    alone: draft.alone, createdAt: now, updatedAt: now
   };
   let movement: BatchMovement | undefined;
   if (batch) {

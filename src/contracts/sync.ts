@@ -86,4 +86,10 @@ export function isRetryableSyncState(state: SyncState): boolean {
 export interface BlockedMark {
   blockedAt: IsoDateTime;
   errorCode: string;
+  /**
+   * auth_date из initData сессии, на которой сервер отклонил операцию.
+   * Авторазблокировка возможна только при более новом auth_date — сам факт
+   * наличия SyncTransportConfig свежесть не доказывает.
+   */
+  authDate?: number;
 }
