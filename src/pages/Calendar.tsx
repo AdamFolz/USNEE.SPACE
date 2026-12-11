@@ -361,7 +361,7 @@ function Calendar() {
                     )}
 
                     {entry.missedShot && (
-                      <p className="mt-1 text-xs text-usnee-danger">Пропущенный укол</p>
+                      <p className="mt-1 text-xs text-usnee-danger">Промах</p>
                     )}
                     {entry.fentanylTestResult && (
                       <p className="mt-1 text-xs text-usnee-warning">
@@ -377,7 +377,7 @@ function Calendar() {
             ) : (
               <div className="rounded-lg bg-usnee-surface p-6 text-center">
                 <Pill className="mx-auto mb-2 h-8 w-8 text-usnee-text2" />
-                <p className="text-sm text-usnee-text2">Нет записей. День прошёл трезво.</p>
+                <p className="text-sm text-usnee-text2">Нет записей за этот день.</p>
               </div>
             )}
           </div>

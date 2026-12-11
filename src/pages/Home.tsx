@@ -185,7 +185,7 @@ export default function Home() {
 
   if (showColdSkeleton) {
     return (
-      <div className="flex flex-col gap-5 pb-8">
+      <div className="flex flex-col gap-5 pb-24">
         <HomeHeader
           now={now}
           status={<SyncStatus online={online} state="local-only" />}
@@ -196,7 +196,7 @@ export default function Home() {
   }
 
   return (
-    <div className="flex flex-col gap-5 pb-8">
+    <div className="flex flex-col gap-5 pb-24">
       <HomeHeader
         now={now}
         status={<SyncStatus online={online} state="local-only" />}

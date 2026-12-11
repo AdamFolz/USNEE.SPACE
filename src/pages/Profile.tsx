@@ -18,7 +18,7 @@ import {
   TrendingUp, Check, X, Plus, Minus, Activity, Settings, Zap
 } from 'lucide-react';
 import { formatCountRu, SLEEP_FORMS } from '../utils/pluralize';
-import { RANKS, daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
+import { countRankEligibleAchievements, RANKS, daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
 import { RANK_ICONS, RANK_TONE } from '../constants/rankVisuals';
 import { achievementIcon } from '../constants/achievementVisuals';
 
@@ -301,7 +301,7 @@ export default function Profile() {
           entries.filter((entry) => !entry.reversedAt).map((entry) => entry.timestamp),
           startOfDay
         ),
-        achievementsCount: unlockedAchievements.size,
+        achievementsCount: countRankEligibleAchievements(unlockedAchievements),
         regularity: regularityScore(
           entries.filter((entry) => !entry.reversedAt).map((entry) => entry.timestamp),
           startOfDay

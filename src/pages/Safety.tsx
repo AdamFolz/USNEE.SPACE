@@ -5,6 +5,10 @@ import { SUBSTANCES } from '../constants/substances';
 import { addNors } from '../utils/db';
 import { trackEvent } from '../integrations/analytics';
 import { useAppStore } from '../stores/appStore';
+import {
+  DEFAULT_EMERGENCY_NUMBER,
+  EMERGENCY_NUMBER_REGION_NOTE_RU,
+} from '../contracts/safety';
 
 const NORS_INTERVALS = [5, 10, 15, 30];
 
@@ -17,19 +21,19 @@ const OVERDOSE_SIGNS = [
   'Сильно суженные зрачки ("пинпоинт")',
 ];
 
-const NALOXONE_STEPS = [
+const naloxoneSteps = (number: string) => [
   'Проверь сознание и дыхание. Если не дышит — начни СЛР.',
   'Положи на бок (recovery position), чтобы не подавиться рвотой.',
   'Распрыскай налоксон в нос (1-2 дозы).',
   'Повторяй каждые 2-3 минуты, если нет реакции.',
-  'Вызови 103 и НЕ ОСТАВЛЯЙ одного.',
+  `Вызови ${number} и НЕ ОСТАВЛЯЙ одного.`,
 ];
 
-const HELP_FRIEND_STEPS = [
+const helpFriendSteps = (number: string) => [
   'Проверь дыхание: вдохи редкие? Храп? Остановка?',
   'Положи на бок, слегка запрокинув голову.',
   'Если есть налоксон — используй немедленно.',
-  'Набери 103. Скажи: "передозировка, нужна скорая".',
+  `Набери ${number}. Скажи: "передозировка, нужна скорая".`,
   'Не убирайся, не прячь вещи. Жизнь важнее.',
   'Не оставляй одного до приезда скорой.',
 ];
@@ -73,7 +77,10 @@ function vibrateDevice(pattern: number | number[] = [300, 200, 300]) {
 
 export default function Safety() {
   trackEvent('safety_opened');
-  const { addTimer, removeTimer } = useAppStore();
+  const { addTimer, removeTimer, settings } = useAppStore();
+  // Single source for the emergency number (DECISIONS.md 03.12.2026):
+  // user-configured contact wins, otherwise the regional default 112.
+  const emergencyNumber = settings?.emergencyContact?.trim() || DEFAULT_EMERGENCY_NUMBER;
 
   // --- NORS state ---
   const [norsInterval, setNorsInterval] = useState<number>(10);
@@ -414,36 +421,40 @@ export default function Safety() {
             <div className="bg-usnee-danger text-white rounded-lg p-4 mb-3 animate-pulse">
               <div className="font-bold text-lg mb-2">Это передозировка.</div>
               <div className="text-sm mb-3">
-                Набирай 103. Положи на бок. Не оставляй одного. Нет времени на стыд — есть время на действия.
+                Набирай {emergencyNumber}. Положи на бок. Не оставляй одного. Нет времени на стыд — есть время на действия.
               </div>
               <a
-                href="tel:103"
+                href={`tel:${emergencyNumber}`}
                 onClick={(e) => {
-                  if (!confirm('Вызвать скорую помощь 103?')) {
+                  if (!confirm(`Позвонить ${emergencyNumber}?`)) {
                     e.preventDefault();
                   }
                 }}
                 className="block w-full bg-usnee-text text-usnee-danger font-bold py-3 rounded-lg min-h-[56px] flex items-center justify-center gap-2 transition-all active:scale-95 text-center"
               >
                 <Phone className="w-5 h-5" />
-                Позвонить 103
+                Позвонить {emergencyNumber}
               </a>
             </div>
           )}
 
           {!showOverdoseBanner && (
             <a
-              href="tel:103"
+              href={`tel:${emergencyNumber}`}
               onClick={(e) => {
-                if (!confirm('Вызвать скорую помощь 103?')) {
+                if (!confirm(`Позвонить ${emergencyNumber}?`)) {
                   e.preventDefault();
                 }
               }}
               className="block w-full bg-usnee-danger/15 text-usnee-danger border border-usnee-danger/35 font-bold py-3 rounded-lg min-h-[48px] flex items-center justify-center gap-2 transition-all active:scale-95 text-center"
             >
               <Phone className="w-5 h-5" />
-              Позвонить 103
+              Позвонить {emergencyNumber}
             </a>
+          )}
+
+          {emergencyNumber === DEFAULT_EMERGENCY_NUMBER && (
+            <p className="mt-2 text-xs text-usnee-text3 text-center">{EMERGENCY_NUMBER_REGION_NOTE_RU}</p>
           )}
         </div>
 
@@ -458,7 +469,7 @@ export default function Safety() {
           </p>
 
           <div className="space-y-2 mb-3">
-            {NALOXONE_STEPS.map((step, i) => (
+            {naloxoneSteps(emergencyNumber).map((step, i) => (
               <div key={i} className="flex gap-2 text-sm">
                 <span className="font-bold text-usnee-accent shrink-0">{i + 1}.</span>
                 <span className="text-usnee-text-secondary">{step}</span>
@@ -661,7 +672,7 @@ export default function Safety() {
           </button>
           {openSections.helpFriend && (
             <div className="mt-3 space-y-2">
-              {HELP_FRIEND_STEPS.map((step, i) => (
+              {helpFriendSteps(emergencyNumber).map((step, i) => (
                 <div key={i} className="flex gap-2 text-sm">
                   <span className="font-bold text-usnee-accent shrink-0">{i + 1}.</span>
                   <span className="text-usnee-text-secondary">{step}</span>
@@ -708,17 +719,17 @@ export default function Safety() {
             <div className="bg-usnee-danger/10 rounded-lg p-3 mb-4 text-sm text-left">
               <div className="text-usnee-text2 font-bold mb-1">Что делать:</div>
               <div className="text-usnee-text2">1. Немедленно проверь состояние человека.</div>
-              <div className="text-usnee-text2">2. Если нет реакции — вызови 103.</div>
+              <div className="text-usnee-text2">2. Если нет реакции — вызови {emergencyNumber}.</div>
               <div className="text-usnee-text2">3. Положи на бок, не оставляй одного.</div>
               <div className="text-usnee-text2">4. Если есть налоксон — используй.</div>
             </div>
 
             <a
-              href="tel:103"
+              href={`tel:${emergencyNumber}`}
               className="block w-full bg-usnee-text text-usnee-void font-bold py-4 rounded-lg min-h-[56px] flex items-center justify-center gap-2 transition-all active:scale-95 mb-3"
             >
               <Phone className="w-5 h-5" />
-              Позвонить 103
+              Позвонить {emergencyNumber}
             </a>
             <button
               onClick={() => {

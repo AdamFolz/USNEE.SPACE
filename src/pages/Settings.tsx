@@ -6,7 +6,7 @@ import { formatCountRu } from '../utils/pluralize';
 import { hashPin, verifyPin, encryptData, decryptData } from '../utils/crypto';
 import { buildBackupExport, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
 import { SUBSTANCES } from '../constants/substances';
-import { getSyncTransportConfig } from '../services/outboxSync';
+import { AUTH_ERROR_CODES, getSyncTransportConfig } from '../services/outboxSync';
 import { restoreFromServer } from '../services/restoreSync';
 import {
   UserRound,
@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { BookOpen } from 'lucide-react';
 import { Button, Surface } from '../components/ui';
+import { DEFAULT_EMERGENCY_NUMBER, EMERGENCY_NUMBER_REGION_NOTE_RU } from '../contracts/safety';
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -43,7 +44,7 @@ export default function Settings() {
   const [wipeBackupAt, setWipeBackupAt] = useState<number | null>(null);
 
   // Коды, при которых повтор той же операции гарантированно даёт тот же ответ сервера.
-  const TERMINAL_BLOCKED_CODES = ['STALE_REVISION', 'OWNERSHIP', 'MALFORMED_OPERATION', 'ALREADY_EXISTS', 'DELETED', 'NOT_FOUND'];
+  const TERMINAL_BLOCKED_CODES = [...AUTH_ERROR_CODES, 'STALE_REVISION', 'REVISION_MISMATCH', 'OWNERSHIP', 'MALFORMED_OPERATION', 'ALREADY_EXISTS', 'DELETED', 'NOT_FOUND'];
   const DIVERGED_COUNT_FORMS: [string, string, string] = ['запись', 'записи', 'записей'];
 
   const [deleteStage, setDeleteStage] = useState(0);
@@ -52,6 +53,16 @@ export default function Settings() {
   const [blockedOps, setBlockedOps] = useState<{ operation: import('../contracts/sync').OutboxOperation; entryName: string }[]>([]);
   const [divergedCount, setDivergedCount] = useState(0);
   const [restoring, setRestoring] = useState(false);
+  const [syncAuthErrorCode, setSyncAuthErrorCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onExpired = (event: Event) => {
+      const detail = (event as CustomEvent<{ errorCode?: string }>).detail;
+      setSyncAuthErrorCode(detail?.errorCode ?? null);
+    };
+    window.addEventListener('usnee:sync-auth-expired', onExpired);
+    return () => window.removeEventListener('usnee:sync-auth-expired', onExpired);
+  }, []);
 
   useEffect(() => {
     refreshEntries();
@@ -338,7 +349,7 @@ export default function Settings() {
         )}
         {syncConfig && settings.syncConsent === true && (
           <p className="mt-2 text-caption text-usnee-text2">
-            Записи и партии передаются на сервер (EU). Отзыв согласия останавливает отправку; уже отправленное остаётся на сервере. PIN на сервер не передаётся.
+            На сервер в EU отправляются записи дневника, связанные с Telegram-аккаунтом. Отзыв согласия останавливает новые отправки, уже переданные записи остаются на сервере. Партии и другие данные пока не синхронизируются. PIN на сервер не передаётся.
           </p>
         )}
         {syncConfig && settings.syncConsent === true && (
@@ -373,6 +384,12 @@ export default function Settings() {
           <p className="mt-2 text-caption text-usnee-text3">
             Записей, расходящихся с сервером (изменения оставлены на устройстве): {formatCountRu(divergedCount, DIVERGED_COUNT_FORMS)}. Список — в Журнале, метка «Расходится с сервером»; чтобы отправить заново, измени запись.
           </p>
+        )}
+        {syncAuthErrorCode !== null && settings.syncConsent === true && (
+          <div role="status" aria-live="polite" className="mt-3 rounded-lg border border-usnee-warning/40 bg-usnee-surface2 p-3 text-body-sm text-usnee-text">
+            Синхронизация приостановлена ({syncAuthErrorCode}): открой приложение заново, чтобы получить свежий вход. Записи остаются на устройстве.
+            {syncAuthErrorCode === 'BAD_SIGNATURE' && ' Если ошибка повторится, проверь токен бота на сервере.'}
+          </div>
         )}
         {syncConfig && settings.syncConsent === true && blockedOps.length > 0 && (
           <div className="mt-3 space-y-2 border-t border-usnee-surface2 pt-3">
@@ -460,11 +477,11 @@ export default function Settings() {
               type="tel"
               value={settings.emergencyContact || ''}
               onChange={(e) => updateSettings({ emergencyContact: e.target.value || undefined })}
-              placeholder="103 (скорая) или свой номер"
+              placeholder={`${DEFAULT_EMERGENCY_NUMBER} или свой номер`}
               className="w-full rounded-lg bg-usnee-bg py-3 px-3 text-sm text-usnee-text outline-none"
             />
             <p className="mt-1 text-xs text-usnee-text2">
-              Используется в SOS-кнопке. По умолчанию — 103.
+              Используется в SOS-кнопке. {EMERGENCY_NUMBER_REGION_NOTE_RU}
             </p>
           </div>
 
@@ -524,6 +541,20 @@ export default function Settings() {
           <Lock className="h-4 w-4" /> Приватность
         </h2>
         <div className="space-y-3 rounded-lg bg-usnee-surface p-4">
+          <div className="border-b border-usnee-surface2 pb-3">
+            <label className="flex items-center justify-between gap-3">
+              <span className="text-body-sm font-medium text-usnee-text">Разрешить обезличенную аналитику</span>
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-usnee-brand"
+                checked={settings.analyticsConsent === true}
+                onChange={(event) => updateSettings({ analyticsConsent: event.target.checked })}
+              />
+            </label>
+            <p className="mt-2 text-caption text-usnee-text2">
+              Только события использования без текста записей, вещества, дозы и Telegram-идентификатора. Согласие можно отозвать здесь.
+            </p>
+          </div>
           <button
             data-testid="wipe-delete-btn"
             onClick={handleDeleteData}
@@ -594,9 +625,9 @@ export default function Settings() {
         </h2>
         <div className="space-y-3 rounded-lg bg-usnee-surface p-4">
           {[
-            { key: 'reminderEat' as const, label: 'Напоминать поесть', sub: 'Потому что амфетамин ≠ завтрак' },
-            { key: 'reminderWater' as const, label: 'Напоминать пить воду', sub: 'Дегидратация — не круто' },
-            { key: 'reminderBreak' as const, label: 'Напоминать о перерыве', sub: 'Сердце тоже устаёт' }
+            { key: 'reminderEat' as const, label: 'Напоминать поесть', sub: 'Стимуляторы снижают аппетит' },
+            { key: 'reminderWater' as const, label: 'Напоминать пить воду', sub: 'Обезвоживание влияет на самочувствие' },
+            { key: 'reminderBreak' as const, label: 'Напоминать о перерыве', sub: 'Пауза снижает нагрузку на сердце' }
           ].map((item) => (
             <div key={item.key} className="flex items-center justify-between">
               <div>
@@ -667,7 +698,7 @@ export default function Settings() {
                 />
               </div>
               {todayCount >= settings.dailyLimit && (
-                <p className="mt-2 text-xs text-usnee-danger">Лимит достигнут. Может, сегодня хватит?</p>
+                <p className="mt-2 text-xs text-usnee-danger">Лимит на сегодня исчерпан.</p>
               )}
             </div>
           )}

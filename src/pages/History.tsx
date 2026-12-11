@@ -185,7 +185,7 @@ export function History() {
                     type="button"
                     onClick={() => openEdit(entry)}
                     aria-label="Изменить"
-                    className="grid h-9 w-9 place-items-center rounded-md text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
+                    className="grid h-11 w-11 place-items-center rounded-md text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
                   >
                     <Pencil className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -194,7 +194,7 @@ export function History() {
                     disabled={!sync?.createOperationId}
                     onClick={() => setDeleteEntry(entry)}
                     aria-label="Удалить"
-                    className="grid h-9 w-9 place-items-center rounded-md text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus disabled:opacity-40"
+                    className="grid h-11 w-11 place-items-center rounded-md text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus disabled:opacity-40"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
