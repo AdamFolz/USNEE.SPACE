@@ -15,15 +15,24 @@ import { POSTHOG_HOST, POSTHOG_PROJECT_KEY } from './analytics.public';
 
 let client: PostHogInterface | null = null;
 let initialized = false;
+let consentGranted = false;
 
 export interface AnalyticsProps {
   [k: string]: string | number | boolean | null;
 }
 
-export function initAnalytics(options?: { consent?: boolean }): void {
-  if (initialized) return;
-  // Без явного согласия PostHog не грузим: Consent.Default.Off до миграции согласий (Блок E).
-  if (options && options.consent !== true) return;
+export function setAnalyticsConsent(consent: boolean): void {
+  consentGranted = consent;
+  if (!consent) {
+    try { client?.opt_out_capturing(); } catch { /* fail closed */ }
+    return;
+  }
+  initAnalytics();
+  try { client?.opt_in_capturing(); } catch { /* fail closed */ }
+}
+
+export function initAnalytics(): void {
+  if (initialized || !consentGranted) return;
   // Fail-safe: never crash or block the UI because of analytics.
   try {
     posthog.init(POSTHOG_PROJECT_KEY, {
@@ -35,6 +44,8 @@ export function initAnalytics(options?: { consent?: boolean }): void {
       loaded: (ph) => {
         client = ph;
         try {
+          if (consentGranted) ph.opt_in_capturing();
+          else ph.opt_out_capturing();
           // No user id / initData: leave the default anonymous distinct_id.
           ph.register({ app: 'usnee', platform: 'web' });
         } catch {
@@ -49,7 +60,7 @@ export function initAnalytics(options?: { consent?: boolean }): void {
 }
 
 function getClient(): PostHogInterface | null {
-  if (!client) return null;
+  if (!consentGranted || !client) return null;
   // Hard privacy gate: nothing is sent while the UI is still initializing; we only
   // emit after the user actually reaches the app. This keeps the first frame clean
   // and avoids leaking interstitial states.
