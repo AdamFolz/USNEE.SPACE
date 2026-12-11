@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="description" content="USNEE — дневник употребления. Отметь, что было, и посмотри, как это складывается. Данные остаются на телефоне." />
+<meta name="description" content="USNEE — дневник употребления. Записи по умолчанию остаются на устройстве. Синхронизация включается отдельно." />
 <meta name="theme-color" content="#12100d" />
 <title>USNEE — дневник употребления. Без лекций.</title>
     <link rel="stylesheet" href="../fonts/fonts.css" />
@@ -75,9 +75,9 @@ body {
   border-bottom: 1px solid transparent;
 }
 #topnav.scrolled {
-  background: rgba(7, 8, 20, 0.72);
+  background: rgba(18, 16, 13, 0.96);
   border-bottom-color: var(--border);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
 }
 .nav-brand {
   display: inline-flex;
@@ -97,7 +97,7 @@ body {
   border-radius: 10px;
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 0 24px rgba(201, 79, 79, 0.35), inset 0 0 12px rgba(201, 79, 79, 0.15);
+  box-shadow: none;
   font-size: 14px;
   font-weight: 600;
   color: var(--brand-2);
@@ -138,7 +138,7 @@ body {
   box-shadow: 0 6px 24px rgba(201, 79, 79, 0.35);
   transition: transform var(--normal) var(--ease), box-shadow var(--normal) var(--ease), background-color var(--normal) var(--ease);
 }
-.nav-cta:hover { transform: translateY(-2px); background: var(--brand-2); box-shadow: 0 10px 32px rgba(201, 79, 79, 0.5); }
+.nav-cta:hover { transform: translateY(-1px); background: var(--brand-2); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); }
 .nav-cta .soon { font-size: 8px; font-weight: 700; letter-spacing: 1px; padding: 2px 7px; border-radius: 8px; background: rgba(217, 97, 95, 0.18); color: var(--danger); }
 
 @media (max-width: 720px) {
@@ -190,7 +190,7 @@ body {
   letter-spacing: 4px;
   text-transform: uppercase;
   color: var(--brand-2);
-  text-shadow: 0 0 24px rgba(201, 79, 79, 0.45);
+  text-shadow: none;
 }
 
 .hero h1 {
@@ -201,12 +201,12 @@ body {
   letter-spacing: -0.5px;
   color: var(--text-1);
   max-width: 15ch;
-  text-shadow: 0 2px 40px rgba(0, 0, 0, 0.65);
+  text-shadow: none;
 }
 .hero h1 em {
   font-style: normal;
   color: var(--brand-2);
-  text-shadow: 0 0 34px rgba(201, 79, 79, 0.5), 0 0 90px rgba(201, 79, 79, 0.18);
+  text-shadow: none;
 }
 
 .hero-sub {
@@ -349,12 +349,12 @@ body {
   line-height: 1.35;
   max-width: 860px;
   color: var(--text-1);
-  text-shadow: 0 2px 34px rgba(0, 0, 0, 0.6);
+  text-shadow: none;
 }
 .manifesto h2 em {
   font-style: normal;
   color: var(--accent);
-  text-shadow: 0 0 30px rgba(224, 120, 244, 0.35);
+  text-shadow: none;
 }
 
 /* ============ FEATURES ============ */
@@ -470,7 +470,7 @@ body {
   font-size: clamp(24px, 4vw, 40px);
   color: var(--text-1);
 }
-.how-head h2 em { font-style: normal; color: var(--cyan); text-shadow: 0 0 30px rgba(110, 143, 163, 0.3); }
+.how-head h2 em { font-style: normal; color: var(--cyan); }
 
 .steps {
   display: grid;
@@ -499,7 +499,7 @@ body {
   font-weight: 500;
   color: var(--cyan);
   opacity: 0.85;
-  text-shadow: 0 0 26px rgba(110, 143, 163, 0.3);
+  text-shadow: none;
   line-height: 1;
 }
 .step h3 {
@@ -534,9 +534,9 @@ body {
   line-height: 1.45;
   max-width: 780px;
   color: var(--text-1);
-  text-shadow: 0 2px 34px rgba(0, 0, 0, 0.6);
+  text-shadow: none;
 }
-.quote-section blockquote em { font-style: normal; color: var(--success); text-shadow: 0 0 30px rgba(138, 160, 110, 0.3); }
+.quote-section blockquote em { font-style: normal; color: var(--success); }
 .quote-attr {
   font-size: 11px;
   font-weight: 500;
@@ -562,12 +562,12 @@ body {
   font-size: clamp(30px, 5.5vw, 60px);
   line-height: 1.15;
   color: var(--text-1);
-  text-shadow: 0 2px 44px rgba(0, 0, 0, 0.65);
+  text-shadow: none;
 }
 .cta-section h2 em {
   font-style: normal;
   color: var(--brand-2);
-  text-shadow: 0 0 40px rgba(201, 79, 79, 0.5), 0 0 100px rgba(201, 79, 79, 0.2);
+  text-shadow: none;
 }
 .cta-sub {
   font-size: 15px;
@@ -625,11 +625,8 @@ footer p {
 
 /* ============ REVEAL ============ */
 [data-reveal] {
-  opacity: 0;
-  transform: translateY(36px);
-  transition: opacity 0.9s var(--ease), transform 0.9s var(--ease);
-  transition-delay: calc(var(--d, 0) * 130ms);
-  will-change: opacity, transform;
+  opacity: 1;
+  transform: none;
 }
 [data-reveal].revealed {
   opacity: 1;
@@ -689,6 +686,13 @@ footer p {
   .section { transform: none !important; }
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+@media (max-width: 720px) {
+  .section { min-height: auto; }
+  .hero { min-height: 100svh; padding-top: 76px; }
+  .manifesto, .features, .how, .quote-section, .cta-section { padding-block: 72px; }
+  .features, .how { gap: 32px; }
+}
 </style>
 </head>
 <body>
@@ -720,18 +724,13 @@ footer p {
     <h1 data-reveal data-delay="2">Дневник употребления.<br /><em>Без лекций.</em></h1>
     <p class="hero-sub" data-reveal data-delay="3">
       Отметь, что было. Через неделю уже не вспомнить — запись держит числа.
-      Данные остаются на телефоне, не в аккаунте.
+      По умолчанию записи остаются на устройстве. Синхронизация включается отдельно.
     </p>
     <div class="hero-actions" data-reveal data-delay="4">
       <a class="btn btn-primary" href="https://t.me/usnee_bot" target="_blank" rel="noopener noreferrer" aria-label="Открыть USNEE в Telegram">
         <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
         Открыть в Telegram
       </a>
-      <a class="btn btn-ghost" href="#features">Что внутри</a>
-    </div>
-    <div class="scroll-hint" data-reveal data-delay="5">
-      <span>Листай</span>
-      <div class="scroll-line" aria-hidden="true"></div>
     </div>
   </section>
 
@@ -760,8 +759,8 @@ footer p {
       <article class="card" data-reveal data-delay="2">
         <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
         <span class="card-num">02 · Приватно</span>
-        <h3>На этом телефоне</h3>
-        <p>Пишется на устройство, не в облако. PIN и шифрованный экспорт — если включишь.</p>
+        <h3>По умолчанию локально</h3>
+        <p>Записи остаются на устройстве. Синхронизацию с сервером можно включить отдельно.</p>
       </article>
       <article class="card" data-reveal data-delay="3">
         <div class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>
@@ -807,13 +806,8 @@ footer p {
         <h3>Посмотри сводку</h3>
         <p>Неделя в цифрах показывает то, что по памяти не складывается.</p>
       </div>
-      <div class="step" data-reveal data-delay="3">
-        <div class="step-num" aria-hidden="true">03</div>
-        <h3>Один шаг, не клятва</h3>
-        <p>Маленький шаг лучше большого обещания.</p>
-      </div>
       <div class="step" data-reveal data-delay="4">
-        <div class="step-num" aria-hidden="true">04</div>
+        <div class="step-num" aria-hidden="true">03</div>
         <h3>Данные твои</h3>
         <p>Всё на твоём устройстве. Экспорт с шифрованием — если захочешь.</p>
       </div>
@@ -822,30 +816,6 @@ footer p {
 
 
   <!-- ============ WHERE ============ -->
-  <section class="section how" data-stage="4" id="where" aria-label="Где открыть">
-    <div class="how-head">
-      <span class="section-label" data-reveal>Где открыть</span>
-      <h2 data-reveal data-delay="1">Два входа. <em>Данные на телефоне.</em></h2>
-    </div>
-    <div class="steps">
-      <div class="step" data-reveal data-delay="1">
-        <div class="step-num" aria-hidden="true">01</div>
-        <h3>В Telegram</h3>
-        <p>Бот <strong>@usnee_bot</strong> открывает дневник прямо в чате-приложении.</p>
-      </div>
-      <div class="step" data-reveal data-delay="2">
-        <div class="step-num" aria-hidden="true">02</div>
-        <h3>В браузере</h3>
-        <p>Та же сборка по прямой ссылке. Можно добавить на домашний экран.</p>
-      </div>
-      <div class="step" data-reveal data-delay="3">
-        <div class="step-num" aria-hidden="true">03</div>
-        <h3>На телефоне</h3>
-        <p>Записи живут в приложении. В чате ничего не появилось — и это нормально.</p>
-      </div>
-    </div>
-  </section>
-
   <!-- ============ CTA ============ -->
   <section class="section cta-section" data-stage="4" id="cta" aria-label="Открыть USNEE">
     <h2 data-reveal>Хватит читать. <em>Открывай.</em></h2>
@@ -857,7 +827,6 @@ footer p {
         <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
         Открыть в Telegram
       </a>
-      <a class="btn btn-ghost" href="https://usnee.space/" target="_blank" rel="noopener noreferrer">Открыть в браузере</a>
     </div>
     <p class="safety-note" data-reveal data-delay="3">
       Приложение не вызывает скорую и не заменяет экстренные службы.<br />
@@ -870,7 +839,7 @@ footer p {
 <footer>
   <div class="footer-inner">
     <span class="footer-brand"><span class="brand-mark" aria-hidden="true">U</span> USNEE</span>
-    <p>Приватный трекер употребления. Сделано с заботой — без осуждения и без рекламы.<br />Данные не покидают твоё устройство, пока ты сам этого не захочешь.</p>
+    <p>Дневник самонаблюдения без рекламы и оценок.<br />Записи остаются на устройстве, пока ты отдельно не включишь синхронизацию.</p>
     <p>USNEE — инструмент самонаблюдения, не поощрение употребления. Приложение не оказывает медицинскую помощь, не вызывает скорую и не заменяет экстренные службы: при угрозе жизни звони 112 сам.</p>
     <p>18+</p>
   </div>
@@ -888,12 +857,13 @@ footer p {
   var canvas = document.getElementById('field');
   var ctx = canvas.getContext('2d');
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.documentElement.setAttribute('data-js', 'ready');
   var MAX_DPR = 1.5;
   var COLORS = ['201,79,79', '110,143,163', '201,151,78'];
 
   var W = 0, H = 0;
   var raf = null;
-  var running = !reduced;
+  var running = false;
   var mouseX = 0, mouseY = 0;
   var mouseActive = false;
   var lastTime = 0;
