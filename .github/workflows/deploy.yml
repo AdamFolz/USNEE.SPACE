@@ -1,38 +1,43 @@
 name: Deploy to GitHub Pages
 
+# pull_request — гейты (lint/typecheck/test/build) без выкладки;
+# push на main и ручной запуск — полный цикл до Pages.
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
+# Минимальные права по умолчанию: pages:write только у deploy-job.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    # Pages API requires the deployment job to declare its environment
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read # build не выкладывает — pages:write ему не положен
     steps:
+      # Действия запинены по SHA тега (проверено gh api, 03.12.2026).
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Lint (гейт; --max-warnings зафиксирован в package.json, менять только вниз)
+        run: npm run lint
 
       - name: Typecheck
         run: npm run typecheck
@@ -45,20 +50,55 @@ jobs:
         env:
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
 
+      # Аудит: прод-зависимости блокируют (это приложение_health_данных, high CVE
+      # в рантайме наружу — не выкладываем); dev-зависимости не блокируют hotfix,
+      # их в dist нет — шаг informational.
+      - name: Audit (prod deps, blocking)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit (all deps, informational)
+        if: always()
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
+      - name: Verify dist shape (404 live, proto gone)
+        run: |
+          test -f dist/404.html || { echo "dist/404.html отсутствует"; exit 1; }
+          test ! -e dist/proto || { echo "dist/proto не должен попадать в прод"; exit 1; }
+
       - name: Copy landing and CNAME into Pages artifact
         run: |
           mkdir -p dist/landing
           cp landing/index.html dist/landing/index.html
           echo usnee.space> dist/CNAME
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
+      - name: Strip sourcemaps from Pages artifact
+        # sourcemap: 'hidden' карты генерирует; на Pages их быть не должно
+        # (публичный репо = бесплатный дамп исходников).
+        run: find dist -name '*.map' -delete
 
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: './dist'
 
+  deploy:
+    # PR собираются, но не выкладываются.
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    # environment обязателен для Pages-деплоя и даёт аудит «кто выложил».
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Setup Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
