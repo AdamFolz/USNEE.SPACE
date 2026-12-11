@@ -16,7 +16,7 @@ export const EXPORT_VERSION = 2;
 
 /** Сторы, чьи строки уходят в дамп «как есть» (ключ = keyPath). */
 export const EXPORTED_PAYLOAD_STORES = [
-  'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements'
+  'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements', 'injectionSites'
 ] as const;
 
 export const MAX_IMPORT_ITEMS_PER_STORE = 10_000;
@@ -141,6 +141,8 @@ export function sanitizeConsumptionEntry(value: unknown): ConsumptionEntry | und
     timestamp: clampTimestamp(entry.timestamp, Date.now()),
     createdAt: clampTimestamp(entry.createdAt, Date.now()),
     updatedAt: clampTimestamp(entry.updatedAt, Date.now()),
+    // Необязательная ссылка на точку: чистим мусорные значения, отсутствие — норма (файлы v1/v2 без поля).
+    ...(entry.siteId ? { siteId: saneString(entry.siteId, MAX_ID_LENGTH) } : {}),
     id: (saneString(entry.id, MAX_ID_LENGTH) ?? '').trim() || undefined as never
   };
 }
@@ -330,7 +332,9 @@ export async function runBackupImport(file: ExportFile): Promise<ImportReport> {
     ['water', file.entriesByStore?.water],
     ['nors', file.entriesByStore?.nors],
     ['outbox', file.entriesByStore?.outbox],
-    ['batchMovements', file.entriesByStore?.batchMovements]
+    ['batchMovements', file.entriesByStore?.batchMovements],
+    // Читатель injectionSites добавлен в v2 аддитивно: файлы без ключа импортируются как раньше.
+    ['injectionSites', file.entriesByStore?.injectionSites]
   ];
   for (const [store, rows] of genericStores) {
     if (!rows || !Array.isArray(rows)) continue;

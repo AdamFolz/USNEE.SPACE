@@ -137,3 +137,57 @@ describe('whitelist на кастомных веществах (QuickRecordScree
     expect(report.problems.length).toBeGreaterThan(0);
   });
 });
+
+// ---- Карта мест: экспорт/импорт аддитивны (инвариант «формат только добавляет читателей») ----
+
+describe('usnee-export v2 + injectionSites', () => {
+  it('round-trip: точки уезжают в дамп и возвращаются, siteId на записи жив', async () => {
+    const { createInjectionSite } = await import('../domain/injectionSites');
+    const { addEntry, closeDB: close, getDB } = await import('./db');
+    await createInjectionSite({ zoneId: 'forearms', id: 'site-1', label: 'левое предплечье', now: 10 });
+    await createInjectionSite({ zoneId: 'elbows', id: 'site-2', now: 20 });
+    await addEntry({ ...makeEntry(30), siteId: 'site-1' });
+
+    const file = await buildBackupExport();
+    expect(file.entriesByStore?.injectionSites).toHaveLength(2);
+    expect((file.entries[0] as ConsumptionEntry).siteId).toBe('site-1');
+
+    // Перенос на чистое устройство.
+    close();
+    indexedDB = new IDBFactory();
+    const report = await runBackupImport(parseBackupImport(JSON.parse(serializeExport(file))));
+    expect(report.perStore.injectionSites).toMatchObject({ accepted: 2, skipped: 0 });
+
+    const db = await getDB();
+    expect((await db.getAll('injectionSites')).map((site) => site.id).sort()).toEqual(['site-1', 'site-2']);
+    expect((await db.get('entries', 'entry-30'))?.siteId).toBe('site-1');
+  });
+
+  it('файл v2 без ключа injectionSites читается (старая выгрузка не ломается)', async () => {
+    const file = parseBackupImport({
+      format: EXPORT_FORMAT, v: EXPORT_VERSION, exportedAt: Date.now(),
+      entries: [makeEntry(31)], entriesByStore: { batches: [] }, accounts: []
+    });
+    const report = await runBackupImport(file);
+    expect(report.accepted).toBe(1);
+    expect(report.perStore.injectionSites).toBeUndefined();
+  });
+
+  it('v1-файл (только entries, без format) читается и сохраняет siteId', async () => {
+    const { getDB } = await import('./db');
+    const file = parseBackupImport({ entries: [{ ...makeEntry(32), siteId: 'site-legacy' }] });
+    const report = await runBackupImport(file);
+    expect(report.accepted).toBe(1);
+    const db = await getDB();
+    expect((await db.get('entries', 'entry-32'))?.siteId).toBe('site-legacy');
+  });
+
+  it('мусорный siteId sanitize-ится до пустого значения, запись не отбрасывается', async () => {
+    const { getDB } = await import('./db');
+    const bad = { ...makeEntry(33), siteId: 123 };
+    const report = await runBackupImport(parseBackupImport({ format: EXPORT_FORMAT, v: EXPORT_VERSION, entries: [bad] }));
+    expect(report.accepted).toBe(1);
+    const db = await getDB();
+    expect((await db.get('entries', 'entry-33'))?.siteId).toBeUndefined();
+  });
+});
