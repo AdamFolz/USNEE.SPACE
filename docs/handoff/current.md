@@ -19,8 +19,11 @@ verify_jwt выключен намеренно (инвариант, не вкл�
    → «Восстановить с сервера» падает в `status:'error'`, локально не трогая ничего.
    Чинится пунктом 1.
 3. TODO(telegram) — нет сессии в web.telegram.org → BotFather недоступен (`/a/`
-   требует QR-логин). Хендлер команд и тексты живут в `server/` и тестируются локально;
-   `/setcommands`, menu button, `/setdomain usnee.space` — после входа владельца.
+   требует QR-логин). Статус webhook проверен Bot API 03.12: `url` пустой,
+   pending updates = 0; `server/bot/` webhook-кода не требуется для текущей
+   конфигурации (в `docs/context/INFRASTRUCTURE.md` описан long-polling).
+   Команды/menu button регистрируются из `server/bot-commands.mjs` с
+   `TELEGRAM_BOT_TOKEN`; `/setdomain usnee.space` — вручную в BotFather.
 4. TODO(secrets) — в репо только `VITE_API_BASE_URL` (`gh secret list`). Нужны
    `POSTGRES_URL` и `BACKUP_KEY` для `.github/workflows/db-backup.yml`.
 5. TODO(hosting) — usnee.space недоступен: Pages с приватного репо = 404. Выбор

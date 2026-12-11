@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>USNEE · обложка B «Пометка на полях»</title>
+<link rel="stylesheet" href="tg.css">
+<style>
+  /* Линовка: шаг 96px, базовые линии заголовка ложатся на линейки. */
+  .rules {
+    left: 0; right: 0; top: 310.8px; bottom: 0;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      var(--color-border-subtle) 0,
+      var(--color-border-subtle) 1px,
+      transparent 1px,
+      transparent 96px
+    );
+  }
+  /* Поле тетради: красная линия на полях. */
+  .margin-line { left: 132px; top: 0; width: 2px; height: 1150px; background: rgb(var(--color-brand-primary-rgb) / 45%); }
+  /* Пометка на полях. */
+  .margin-mark { left: 124px; top: 440px; width: 18px; height: 66px; border-radius: 5px; background: var(--color-brand-primary); }
+
+  .sheet .brand { left: 200px; }
+  .eyebrow { right: 96px; top: 116px; text-align: right; }
+
+  .headline { left: 200px; top: 424px; font-size: 84px; line-height: 96px; }
+
+  .sub { left: 200px; top: 812px; width: 680px; font-size: 36px; line-height: 1.5; color: var(--color-text-secondary); }
+
+  .foot { justify-content: space-between; letter-spacing: 0.1em; }
+</style>
+</head>
+<body>
+<main class="sheet" data-od-id="cover-b" aria-label="Обложка B — Пометка на полях">
+  <div class="rules" aria-hidden="true"></div>
+  <div class="margin-line" aria-hidden="true"></div>
+
+  <header class="brand" data-od-id="brand">
+    <span class="mark" aria-hidden="true">U</span>
+    <span class="word">USNEE</span>
+  </header>
+
+  <p class="eyebrow mono ink-3">Дневник в Telegram</p>
+
+  <span class="margin-mark" aria-hidden="true"></span>
+  <h1 class="headline serif">
+    Не учит жить.<br>
+    Просто место,<br>
+    куда записываешь.
+  </h1>
+
+  <p class="sub">Без рейтингов и стыда. Отметь, что было, — и увидь свою картину.</p>
+
+  <footer class="foot">
+    <span>Дневник · Журнал · Запись · Выписка · Профиль</span>
+  </footer>
+</main>
+</body>
+</html>
