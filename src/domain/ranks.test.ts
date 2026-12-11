@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysWithEntries, RANKS, rankById, rankSnapshot } from './ranks';
+import { countRankEligibleAchievements, daysWithEntries, RANKS, rankById, rankSnapshot } from './ranks';
 
 const startOfDay = (value: number) => Math.floor(value / 86_400_000) * 86_400_000;
 
@@ -12,6 +12,11 @@ describe('ranks', () => {
 
   it('falls back to Новичок for unknown ids', () => {
     expect(rankById('nope' as never).id).toBe('novice');
+  });
+
+  it('does not count usage or rank achievements toward rank requirements', () => {
+    expect(countRankEligibleAchievements(new Set(['still_alive', 'to_infinity', 'rank_active']))).toBe(0);
+    expect(countRankEligibleAchievements(new Set(['first', 'chemist', 'contact_ready']))).toBe(3);
   });
 
   it('gives Новичок with zero data and shows the first requirements', () => {

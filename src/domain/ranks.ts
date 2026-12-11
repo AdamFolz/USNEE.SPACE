@@ -1,3 +1,5 @@
+import { ACHIEVEMENTS } from '../constants/triggers';
+
 export type RankId = 'novice' | 'active' | 'pro' | 'legend';
 
 export interface Rank {
@@ -20,6 +22,14 @@ export interface RankInput {
   achievementsCount: number;
   /** Если не передана — условие регулярности не проверяется. */
   regularity?: number;
+}
+
+export function countRankEligibleAchievements(unlockedIds: ReadonlySet<string>): number {
+  return ACHIEVEMENTS.filter((achievement) =>
+    achievement.category !== 'usage'
+    && !achievement.id.startsWith('rank_')
+    && unlockedIds.has(achievement.id)
+  ).length;
 }
 
 export interface RankSnapshot {

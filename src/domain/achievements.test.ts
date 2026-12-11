@@ -24,12 +24,12 @@ const NEW_IDS = [
 ] as const;
 
 const NEW_COPY: Record<(typeof NEW_IDS)[number], { name: string; description: string }> = {
-  still_alive: { name: 'Ого, ты всё ещё живой', description: '5 инъекций за день. Респект организму.' },
+  still_alive: { name: 'Пять за день', description: 'Пять записей за 24 часа. Следи за самочувствием.' },
   work_tomorrow: { name: 'Надеюсь, завтра не на работу', description: '3 инъекции после полуночи. Босс будет рад.' },
   barely_breathing: { name: 'Еле-еле, но иду', description: 'Интервал меньше часа. Ты точно в порядке?' },
-  to_infinity: { name: 'Бесконечность не предел', description: '10 инъекций за сутки. Buzz Lightyear гордился бы.' },
-  vampire: { name: 'Ночная смена', description: 'Все инъекции с 00:00 до 06:00. Сон для слабых.' },
-  speedrun: { name: 'Спидраннер', description: '3 инъекции за час. Any% категория?' },
+  to_infinity: { name: 'Десять за день', description: 'Десять записей за сутки. Имеет смысл взять длинную паузу.' },
+  vampire: { name: 'Ночная смена', description: 'Все записи за сутки с 00:00 до 06:00. Сон влияет на самочувствие.' },
+  speedrun: { name: 'Три за час', description: 'Три записи в пределах часа. Короткие интервалы — выше нагрузка.' },
   marathon: { name: 'Марафонец', description: '24 часа с инъекциями каждый час. Выносливость.' },
   collector: { name: 'Коллекционер', description: '5 разных мест за день. Всё тело в деле.' },
   pharmacist: { name: 'Аптечка-тоска', description: 'Закончили партию за 1 день. Скорость света.' },

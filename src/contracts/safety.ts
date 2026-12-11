@@ -39,10 +39,12 @@ export const SAFETY_DANGER_SIGNS_RU =
   'Несколько признаков могут указывать на опасное состояние. Не жди ухудшения — свяжись с экстренной службой.';
 
 /**
- * Default emergency number shown by the SOS sheet. It is a regional default,
- * not a universal worldwide number — the UI must say so explicitly.
+ * Default emergency number shown by the SOS sheet (DECISIONS.md 03.12.2026).
+ * 112 is the single emergency number across the EU, but not worldwide —
+ * the UI must say so explicitly. Single source: everything derives from
+ * `emergencyContact || DEFAULT_EMERGENCY_NUMBER`, no hardcoded numbers.
  */
-export const DEFAULT_EMERGENCY_NUMBER = '103';
+export const DEFAULT_EMERGENCY_NUMBER = '112';
 
 export const EMERGENCY_NUMBER_REGION_NOTE_RU =
-  'Номер по умолчанию — 103. Убедитесь, что он действует в вашей стране.';
+  'Номер по умолчанию — 112. Он действует во всех странах ЕС, но не везде в мире. Убедитесь, что он работает в вашей стране.';
