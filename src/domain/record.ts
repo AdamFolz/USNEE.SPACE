@@ -14,6 +14,8 @@ export interface QuickRecordDraft {
   batchId?: string;
   notes?: string;
   methodDetails?: Record<string, unknown>;
+  /** Ссылка на точку из справочника (карта мест). Необязательна, поведение записи не меняет. */
+  siteId?: string;
 }
 
 export interface AmountResult {
@@ -90,6 +92,7 @@ export function buildLastRecordContext(input: {
   batchId?: string;
   methodDetails?: Record<string, unknown>;
   injectionSite?: string;
+  siteId?: string;
 }): LastRecordContext {
   return {
     substanceId: input.substanceId,
@@ -98,6 +101,7 @@ export function buildLastRecordContext(input: {
     methodName: input.methodName,
     amountUnit: input.amountUnit,
     batchId: input.batchId,
+    siteId: input.siteId,
     injectionSite: readInjectionSite(input.methodDetails, input.injectionSite)
   };
 }
@@ -113,7 +117,8 @@ export function lastRecordContextFromEntry(entry: ConsumptionEntry | null): Last
     amountUnit: entry.doseUnit,
     batchId: entry.batchId,
     methodDetails: entry.methodDetails,
-    injectionSite: entry.injectionSite
+    injectionSite: entry.injectionSite,
+    siteId: entry.siteId
   });
 }
 

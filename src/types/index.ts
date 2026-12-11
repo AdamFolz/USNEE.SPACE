@@ -56,6 +56,33 @@ export interface Trigger {
   icon: string;
 }
 
+/**
+ * Зоны тела для карты мест. Список и подписи — в `domain/injectionSites.ts`.
+ * Зона — mechanical grouping for the picker tabs, не медицинская классификация.
+ */
+export type SiteZoneId =
+  | 'forearms'
+  | 'elbows'
+  | 'hands'
+  | 'upper-arms'
+  | 'neck'
+  | 'groin'
+  | 'feet'
+  | 'other';
+
+/**
+ * Точка инъекции в справочнике. Только факты: привязка к зоне, имя, время создания.
+ * Никаких состояний/оценок внутри записи: `siteState` выводится из записей употребления.
+ */
+export interface InjectionSite {
+  id: string;
+  zoneId: SiteZoneId;
+  /** Пользовательская подпись точки («левое предплечье»). Пусто — подпись зоны. */
+  label?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ConsumptionEntry {
   id: string;
   substanceId: string;
@@ -66,6 +93,12 @@ export interface ConsumptionEntry {
   dose: number;
   doseUnit: string;
   methodDetails: Record<string, unknown>;
+  /**
+   * Ссылка на точку из `injectionSites` (справочник). Необязательна:
+   * записи v1–v4 её не имеют, висячая ссылка (точка удалена) допустима и не ломает чтение.
+   * Старое свободное поле `injectionSite` остаётся как есть.
+   */
+  siteId?: string;
   triggerId?: string;
   triggerName?: string;
   customTrigger?: string;
@@ -91,6 +124,7 @@ export interface LastRecordContext {
   methodId: string;
   methodName?: string;
   injectionSite?: string;
+  siteId?: string;
   batchId?: string;
   amountUnit: string;
 }

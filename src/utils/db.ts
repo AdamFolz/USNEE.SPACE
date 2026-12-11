@@ -1,8 +1,8 @@
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import type { BatchMovement } from '../contracts/batch';
 import type { EntrySyncRecord } from '../contracts/persistence';
-import type { OutboxOperation, SyncEntityType } from '../contracts/sync';
-import type { Batch, ConsumptionEntry, SleepEntry, MoodEntry, FoodEntry, WaterEntry, NorsSession, LocalAccount, AccountSnapshot } from '../types';
+import type { BlockedMark, OutboxOperation, SyncEntityType } from '../contracts/sync';
+import type { Batch, ConsumptionEntry, InjectionSite, SiteZoneId, SleepEntry, MoodEntry, FoodEntry, WaterEntry, NorsSession, LocalAccount, AccountSnapshot } from '../types';
 import { createUuid } from './ids';
 
 export interface USNEEDB extends DBSchema {
@@ -18,11 +18,13 @@ export interface USNEEDB extends DBSchema {
   entrySync: { key: string; value: EntrySyncRecord; indexes: { 'by-operation-id': string; 'by-state': string } };
   accounts: { key: string; value: LocalAccount };
   accountSnapshots: { key: string; value: AccountSnapshot; indexes: { 'by-account': string } };
+  /** Справочник точек инъекции (карта мест, шаг 1). Состояния точки — производные из entries, здесь не хранятся. */
+  injectionSites: { key: string; value: InjectionSite; indexes: { 'by-zone': SiteZoneId } };
   /** Дамп данных перед вайпом: одна последняя копия для восстановления при сбое очистки. */
   wipeBackups: { key: string; value: WipeBackup };
 }
 
-type StoreName = 'entries' | 'batches' | 'sleep' | 'mood' | 'food' | 'water' | 'nors' | 'outbox' | 'batchMovements' | 'entrySync' | 'accounts' | 'accountSnapshots' | 'wipeBackups';
+type StoreName = 'entries' | 'batches' | 'sleep' | 'mood' | 'food' | 'water' | 'nors' | 'outbox' | 'batchMovements' | 'entrySync' | 'accounts' | 'accountSnapshots' | 'injectionSites' | 'wipeBackups';
 
 export interface WipeBackup {
   id: string;
@@ -75,6 +77,12 @@ export async function initDB(): Promise<IDBPDatabase<USNEEDB>> {
       if (oldVersion < 4) {
         database.createObjectStore('wipeBackups', { keyPath: 'id' });
       }
+      if (oldVersion < 5) {
+        // Карта мест, шаг 1: справочник точек. Индекс по зоне — табы экрана выбора.
+        // Отсутствующие siteId у старых записей не мигрируются: поле остаётся незаполненным.
+        const sites = database.createObjectStore('injectionSites', { keyPath: 'id' });
+        sites.createIndex('by-zone', 'zoneId');
+      }
     },
     blocking() {
       db?.close();
@@ -99,7 +107,7 @@ export class DatabaseNewerThanAppError extends Error {
   }
 }
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export function closeDB(): void { db?.close(); db = null; }
 export async function getDB() { return initDB(); }
@@ -300,6 +308,77 @@ export async function failOutboxOperation(operationId: string, errorCode: string
   }
   await tx.done;
   window.dispatchEvent(new Event('usnee:sync-changed'));
+}
+
+/**
+ * Сессия с невалидным initData: ставим blocked, чтобы getDueOutboxOperations
+ * не вернул операцию в очередь. Код ошибки сохраняем как есть — разные причины
+ * требуют разного восстановления. auth_date нужен для доказательства свежести
+ * следующей сессии; одного факта наличия конфига недостаточно.
+ */
+export async function pauseOutboxOperation(operationId: string, errorCode: string, authDate?: number): Promise<void> {
+  const database = await getDB();
+  const operation = await database.get('outbox', operationId);
+  if (!operation) return;
+  const sync = operation.entityType === 'entry' ? await database.get('entrySync', operation.entityId) : undefined;
+  const blocked: BlockedMark = {
+    blockedAt: new Date().toISOString(),
+    errorCode,
+    ...(Number.isFinite(authDate) ? { authDate: authDate as number } : {})
+  };
+  const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
+  await tx.objectStore('outbox').put({ ...operation, blocked, lastErrorCode: errorCode, nextAttemptAt: undefined });
+  if (sync && sync.operationId === operationId) {
+    await tx.objectStore('entrySync').put({ ...sync, state: 'failed', errorCode });
+  }
+  await tx.done;
+  window.dispatchEvent(new Event('usnee:sync-changed'));
+}
+
+/**
+ * Снимаем блокировку только с auth-ошибок и только если полученная сессия
+ * действительно новее той, на которой сервер отклонил операцию. Другие
+ * blocked-операции (OWNERSHIP, STALE_REVISION и т.д.) не трогаем.
+ */
+export async function resumeAuthBlockedOperations(
+  authCodes: readonly string[],
+  nowAuthDate: number
+): Promise<number> {
+  if (!Number.isFinite(nowAuthDate)) return 0;
+  const database = await getDB();
+  const operations = await database.getAll('outbox');
+  const resumable = operations.filter((operation) => {
+    const mark = operation.blocked;
+    return Boolean(
+      mark
+      && authCodes.includes(mark.errorCode)
+      && typeof mark.authDate === 'number'
+      && Number.isFinite(mark.authDate)
+      && nowAuthDate > mark.authDate
+    );
+  });
+  if (resumable.length === 0) return 0;
+
+  const now = new Date().toISOString();
+  const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
+  for (const operation of resumable) {
+    const originalCode = operation.blocked!.errorCode;
+    await tx.objectStore('outbox').put({
+      ...operation,
+      blocked: undefined,
+      lastErrorCode: originalCode,
+      nextAttemptAt: now
+    });
+    const sync = operation.entityType === 'entry'
+      ? await tx.objectStore('entrySync').get(operation.entityId)
+      : undefined;
+    if (sync && sync.operationId === operation.operationId) {
+      await tx.objectStore('entrySync').put({ ...sync, state: 'pending', errorCode: originalCode });
+    }
+  }
+  await tx.done;
+  window.dispatchEvent(new Event('usnee:outbox-changed'));
+  return resumable.length;
 }
 
 export async function getEntrySync(id: string): Promise<EntrySyncRecord | undefined> { return (await getDB()).get('entrySync', id); }
@@ -528,7 +607,7 @@ export const SNAPSHOTS_PER_ACCOUNT_LIMIT = 5;
  */
 /** Данные пользователя: чистятся при вайпе. */
 export const USER_DATA_STORES = [
-  'entries', 'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements', 'entrySync', 'accounts', 'accountSnapshots'
+  'entries', 'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements', 'entrySync', 'accounts', 'accountSnapshots', 'injectionSites'
 ] as const satisfies readonly Exclude<StoreName, 'wipeBackups'>[];
 /** Служебные: переживают вайп (сам дамп вайпа обязан выжить — иначе восстанавливать нечем). */
 export const SERVICE_STORES = ['wipeBackups'] as const satisfies readonly StoreName[];
@@ -536,6 +615,40 @@ export const SERVICE_STORES = ['wipeBackups'] as const satisfies readonly StoreN
 export const ALL_STORES = [...USER_DATA_STORES, ...SERVICE_STORES] as StoreName[];
 const LEGACY_DATA_STORES_NAME = 'DATA_STORES';
 void LEGACY_DATA_STORES_NAME;
+
+// ---- Карта мест (injectionSites): справочник точек ----
+// Состояния точки (lastUsed/uses/siteState) в стор НЕ кладём: единственный источник
+// истины — записи entries. Денормализация развелась бы с записями после удаления,
+// отмены записи (reversedAt), импорта и восстановления дампа вайпа.
+
+/** put в keyPath-стор: только value, второй аргумент игнорируется (инвариант). */
+export async function putInjectionSite(site: InjectionSite): Promise<void> {
+  await (await getDB()).put('injectionSites', site);
+}
+export async function getInjectionSites(): Promise<InjectionSite[]> {
+  const rows = await (await getDB()).getAll('injectionSites');
+  return rows.sort((a, b) => a.createdAt - b.createdAt);
+}
+export async function getInjectionSitesByZone(zoneId: SiteZoneId): Promise<InjectionSite[]> {
+  const rows = await (await getDB()).getAllFromIndex('injectionSites', 'by-zone', zoneId);
+  return rows.sort((a, b) => a.createdAt - b.createdAt);
+}
+export async function getInjectionSite(id: string): Promise<InjectionSite | undefined> {
+  return (await getDB()).get('injectionSites', id);
+}
+/**
+ * Удаляет только строку справочника. Записи entries остаются со своим siteId —
+ * это исторический факт, ссылка становится висячей и обязана читаться без ошибок.
+ */
+export async function deleteInjectionSite(id: string): Promise<{ removed: boolean; entriesStillReferencing: number }> {
+  const database = await getDB();
+  const site = await database.get('injectionSites', id);
+  if (!site) return { removed: false, entriesStillReferencing: 0 };
+  const entries = await database.getAllFromIndex('entries', 'by-timestamp');
+  const referencing = entries.filter((entry) => entry.siteId === id).length;
+  await database.delete('injectionSites', id);
+  return { removed: true, entriesStillReferencing: referencing };
+}
 
 export async function listAccounts(): Promise<LocalAccount[]> {
   const database = await initDB();
