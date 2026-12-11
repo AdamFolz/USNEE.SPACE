@@ -46,7 +46,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
-              className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-sm text-usnee-text2 hover:bg-usnee-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
+              className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-sm text-usnee-text2 hover:bg-usnee-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus after:absolute after:-inset-2 after:content-['']"
               aria-label="Закрыть уведомление"
             >
               <X className="h-4 w-4" aria-hidden="true" />

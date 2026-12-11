@@ -12,10 +12,13 @@
 
   --color-text-primary: #efe8db;
   --color-text-secondary: #a79e8f;
-  --color-text-tertiary: #6e675c;
-  --color-text-disabled: rgb(167 158 143 / 45%);
+  /* tertiary поднят с #6e675c (2.9-3.5:1) до ≥4.5:1 на всех поверхностях (L4 контраст) */
+  --color-text-tertiary: #948c7d;
+  /* disabled выведен из-под 4.5:1 сознательно (WCAG выводит disabled из требования), поднят на читаемые 3.2:1 */
+  --color-text-disabled: rgb(167 158 143 / 60%);
 
-  --color-brand-primary: #c94f4f;
+  /* brand-primary затемнён с #c94f4f: белый текст на заливке был 4.45:1, стал 4.66:1 (L4 контраст) */
+  --color-brand-primary: #c44d4a;
   --color-brand-secondary: #d9615f;
   --color-brand-accent: #e0766f;
   --color-info: #6e8fa3;
@@ -24,9 +27,9 @@
   --color-warning: #c9974e;
   --color-danger: #d9615f;
 
-  --color-border-subtle: rgb(239 232 219 / 8%);
-  --color-border-default: rgb(239 232 219 / 14%);
-  --color-border-strong: rgb(239 232 219 / 24%);
+  --color-border-subtle: rgb(239 232 219 / 16%);
+  --color-border-default: rgb(239 232 219 / 40%);
+  --color-border-strong: rgb(239 232 219 / 48%);
   --color-border-focus: #c94f4f;
 
   /* rgb-каналы для модификаторов прозрачности Tailwind */
@@ -37,8 +40,8 @@
   --color-surface-3-rgb: 38 33 27;
   --color-text-primary-rgb: 239 232 219;
   --color-text-secondary-rgb: 167 158 143;
-  --color-text-tertiary-rgb: 110 103 92;
-  --color-brand-primary-rgb: 201 79 79;
+  --color-text-tertiary-rgb: 148 140 125;
+  --color-brand-primary-rgb: 196 77 74;
   --color-brand-secondary-rgb: 217 97 95;
   --color-brand-accent-rgb: 224 118 111;
   --color-info-rgb: 110 143 163;

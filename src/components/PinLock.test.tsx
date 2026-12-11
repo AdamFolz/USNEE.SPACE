@@ -31,7 +31,9 @@ function setStore(overrides: Partial<StoreShape> = {}) {
   store.current = {
     pinAttempts: 0,
     pinLockedUntil: 0,
-    registerPinFailure: vi.fn(),
+    registerPinFailure: vi.fn(() => {
+      store.current.pinAttempts += 1;
+    }),
     resetPinAttempts: vi.fn(),
     ...overrides
   };
@@ -78,5 +80,27 @@ describe('PinLock', () => {
     render(<PinLock pinHash="stored-hash" onUnlock={onUnlock} />);
     expect(screen.getByText(/Слишком много попыток/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '1' })).toBeDisabled();
+  });
+
+  it('announces the pin error and the attempt counter to assistive tech', async () => {
+    mockedVerifyPin.mockResolvedValue(false);
+    render(<PinLock pinHash="stored-hash" onUnlock={onUnlock} />);
+    // Progress of the keypad entry is announced without changing visible copy.
+    const progress = document.querySelector('[aria-live="polite"]');
+    expect(progress).not.toBeNull();
+    expect(progress).toHaveTextContent('Введено 0 из 4');
+    for (const digit of '9999') {
+      await userEvent.click(screen.getByRole('button', { name: digit }));
+    }
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Неверный PIN');
+    expect(error).toHaveAttribute('aria-live', 'assertive');
+    expect(await screen.findByText('Попытка 1 из 5.')).toBeInTheDocument();
+  });
+
+  it('labels the erase key for screen readers', () => {
+    render(<PinLock pinHash="stored-hash" onUnlock={onUnlock} />);
+    expect(screen.getByRole('button', { name: 'Стереть' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'PIN-клавиатура' })).toBeInTheDocument();
   });
 });

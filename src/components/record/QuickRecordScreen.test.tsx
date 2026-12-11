@@ -37,7 +37,9 @@ vi.mock('../../stores/appStore', () => ({
 }));
 
 vi.mock('../../utils/db', () => ({
-  getEntries: () => Promise.resolve(dbEntries)
+  getEntries: () => Promise.resolve(dbEntries),
+  // Карта мест: getSiteBoard читает справочник и записи; в этом тесте справочник пуст.
+  getInjectionSites: () => Promise.resolve([])
 }));
 
 vi.mock('../../services/recordPersistence', () => ({

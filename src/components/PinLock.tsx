@@ -78,15 +78,25 @@ export function PinLock({ pinHash, onUnlock }: PinLockProps) {
   };
 
   const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+  // Для скринридера: PIN-поля нет (это клавиатура), поэтому состояние ввода,
+  // ошибка и счётчик попыток объявляются через скрытые live-регионы.
+  const announceAttempts = Math.max(0, Math.min(pinAttempts, WIPE_AFTER_ATTEMPTS));
 
   return (
-    <div className="flex h-full flex-col items-center justify-center bg-usnee-bg px-8">
-      <h1 className="mb-2 text-2xl font-bold text-usnee-text">USNEE</h1>
+    <div
+      className="flex h-full flex-col items-center justify-center bg-usnee-bg px-8 pb-[calc(1rem+var(--safe-area-bottom,0px))] pt-[calc(1rem+var(--safe-area-top,0px))]"
+      role="group"
+      aria-labelledby="pinlock-title"
+    >
+      <h1 id="pinlock-title" className="mb-2 text-2xl font-bold text-usnee-text">USNEE</h1>
       <p className="mb-8 text-sm text-usnee-text2">Введи PIN для входа</p>
       <p className="mb-6 max-w-xs text-center text-xs text-usnee-text2">
         PIN блокирует интерфейс, но не шифрует хранилище.
       </p>
-      <div className="mb-8 flex gap-3">
+      <p className="sr-only" aria-live="polite">
+        {`Введено ${input.length} из 4`}
+      </p>
+      <div className="mb-8 flex gap-3" aria-hidden="true">
         {[0, 1, 2, 3].map((i) => (
           <div
             key={i}
@@ -96,13 +106,13 @@ export function PinLock({ pinHash, onUnlock }: PinLockProps) {
           />
         ))}
       </div>
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 gap-4" role="group" aria-label="PIN-клавиатура">
         {digits.slice(0, 9).map((d) => (
           <button
             key={d}
             onClick={() => handleDigit(d)}
             disabled={checking || locked}
-            className="big-tap flex h-14 w-14 items-center justify-center rounded-xl bg-usnee-surface text-lg font-semibold text-usnee-text active:bg-usnee-surface2 disabled:opacity-50"
+            className="big-tap flex h-14 w-14 items-center justify-center rounded-xl bg-usnee-surface text-lg font-semibold text-usnee-text active:bg-usnee-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus disabled:opacity-50"
           >
             {d}
           </button>
@@ -110,24 +120,34 @@ export function PinLock({ pinHash, onUnlock }: PinLockProps) {
         <button
           onClick={handleBack}
           disabled={checking || locked}
-          className="big-tap flex h-14 w-14 items-center justify-center rounded-xl bg-usnee-surface text-sm text-usnee-text2 active:bg-usnee-surface2 disabled:opacity-50"
+          aria-label="Стереть"
+          className="big-tap flex h-14 w-14 items-center justify-center rounded-xl bg-usnee-surface text-sm text-usnee-text2 active:bg-usnee-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus disabled:opacity-50"
         >
           ←
         </button>
         <button
           onClick={() => handleDigit('0')}
           disabled={checking || locked}
-          className="big-tap flex h-14 w-14 items-center justify-center rounded-xl bg-usnee-surface text-lg font-semibold text-usnee-text active:bg-usnee-surface2 disabled:opacity-50"
+          className="big-tap flex h-14 w-14 items-center justify-center rounded-xl bg-usnee-surface text-lg font-semibold text-usnee-text active:bg-usnee-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus disabled:opacity-50"
         >
           0
         </button>
       </div>
       {locked && (
-        <p className="mt-6 text-sm text-usnee-warning">
+        <p className="mt-6 text-sm text-usnee-warning" role="status" aria-live="polite">
           Слишком много попыток. Подожди {Math.ceil(lockRemainingMs / 1000)} сек.
         </p>
       )}
-      {!locked && error && <p className="mt-6 text-sm text-usnee-danger">Неверный PIN</p>}
+      {!locked && error && (
+        <>
+          <p className="mt-6 text-sm text-usnee-danger" role="alert" aria-live="assertive">
+            Неверный PIN
+          </p>
+          <p className="sr-only" aria-live="assertive">
+            {`Попытка ${announceAttempts} из ${WIPE_AFTER_ATTEMPTS}.`}
+          </p>
+        </>
+      )}
     </div>
   );
 }

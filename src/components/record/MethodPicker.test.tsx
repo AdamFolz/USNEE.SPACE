@@ -41,9 +41,9 @@ describe('MethodPicker', () => {
     expect(screen.getByRole('button', { name: 'Нюхать' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('fills the selected tile with the accent color when given', () => {
-    renderPicker({ selectedId: 'inject', accentColor: '#e63946' });
+  it('uses a high-contrast selected state regardless of substance color', () => {
+    renderPicker({ selectedId: 'inject' });
     const tile = screen.getByRole('button', { name: 'Инъекция' });
-    expect(tile).toHaveStyle({ backgroundColor: '#e63946' });
+    expect(tile).toHaveClass('bg-usnee-surface2', 'text-usnee-text');
   });
 });

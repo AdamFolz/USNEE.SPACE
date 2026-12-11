@@ -13,10 +13,48 @@ export interface BottomSheetProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  /** 'alertdialog' for interruptive confirmations/emergency prompts. */
+  role?: 'dialog' | 'alertdialog';
 }
 
 const focusableSelector =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Sheets can overlap (e.g. detail sheet + confirm dialog). The background
+ * lock (scroll freeze + aria-hidden) is refcounted so the outer sheet keeps
+ * it until the last overlay closes.
+ */
+let openSheetCount = 0;
+
+function lockBackground() {
+  openSheetCount += 1;
+  if (openSheetCount > 1) return;
+
+  const scrollHost = document.querySelector<HTMLElement>('.app-scroll');
+  const previous = {
+    body: document.body.style.overflow,
+    scroll: scrollHost?.style.overflow ?? '',
+    rootHidden: document.getElementById('root')?.getAttribute('aria-hidden')
+  };
+  document.body.style.overflow = 'hidden';
+  // The app scrolls inside <main class="app-scroll">, not on <body>; lock it too.
+  if (scrollHost) scrollHost.style.overflow = 'hidden';
+  document.getElementById('root')?.setAttribute('aria-hidden', 'true');
+
+  openSheetRelease = () => {
+    openSheetCount -= 1;
+    if (openSheetCount > 0) return;
+    openSheetRelease = null;
+    document.body.style.overflow = previous.body;
+    scrollHost?.style.setProperty('overflow', previous.scroll);
+    const root = document.getElementById('root');
+    if (previous.rootHidden === null || previous.rootHidden === undefined) root?.removeAttribute('aria-hidden');
+    else root?.setAttribute('aria-hidden', previous.rootHidden);
+  };
+}
+
+let openSheetRelease: (() => void) | null = null;
 
 export function BottomSheet({
   open,
@@ -25,30 +63,64 @@ export function BottomSheet({
   description,
   children,
   footer,
-  className
+  className,
+  role = 'dialog'
 }: BottomSheetProps) {
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
+  // Open/close lifecycle. Keyed only on `open` so an unstable onClose callback
+  // cannot re-capture the trigger focus while the sheet is already visible.
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
 
-    returnFocusRef.current = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    returnFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    lockBackground();
 
-    const panel = panelRef.current;
-    const firstFocusable = panel?.querySelector<HTMLElement>(focusableSelector);
-    window.requestAnimationFrame(() => firstFocusable?.focus());
+    const frame = window.requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const first = panel.querySelector<HTMLElement>(focusableSelector);
+      (first ?? panel).focus();
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      openSheetRelease?.();
+      const trigger = returnFocusRef.current;
+      if (trigger && document.contains(trigger)) trigger.focus();
+      returnFocusRef.current = null;
+    };
+  }, [open]);
+
+  // Keyboard trap and Telegram Back routing. Re-subscribing on onClose change
+  // is harmless here: no focus/lock state is captured in this effect.
+  useEffect(() => {
+    if (!open) return undefined;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-      if (event.key !== 'Tab' || !panel) return;
+      if (event.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab' || !panelRef.current) return;
 
+      const panel = panelRef.current;
       const focusable = Array.from(panel.querySelectorAll<HTMLElement>(focusableSelector));
-      if (focusable.length === 0) return;
+      if (focusable.length === 0) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
+      // Pull focus back in if it escaped the portal (e.g. focus was on body).
+      if (!panel.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? focusable[focusable.length - 1] : focusable[0]).focus();
+        return;
+      }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -61,14 +133,11 @@ export function BottomSheet({
     };
 
     document.addEventListener('keydown', handleKeyDown);
-
     const unregisterTelegramBack = registerTelegramBackHandler(onClose);
 
     return () => {
-      document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', handleKeyDown);
       unregisterTelegramBack();
-      returnFocusRef.current?.focus();
     };
   }, [open, onClose]);
 
@@ -84,16 +153,18 @@ export function BottomSheet({
         className="absolute inset-0 h-full w-full cursor-default bg-usnee-void/80"
         onClick={onClose}
         aria-label="Закрыть"
+        aria-hidden="true"
         tabIndex={-1}
       />
       <div
         ref={panelRef}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
+        tabIndex={-1}
         className={cx(
-          'animate-sheet-in relative z-10 flex max-h-[min(88dvh,calc(100dvh-var(--safe-area-top,0px)-var(--safe-area-bottom,0px)-3rem))] w-full max-w-lg flex-col overflow-hidden rounded-t-hero border border-usnee-borderStrong bg-usnee-surface shadow-card',
+          'animate-sheet-in relative z-10 flex max-h-[min(88dvh,calc(100dvh-var(--safe-area-top,0px)-var(--safe-area-bottom,0px)-3rem))] w-full max-w-lg flex-col overflow-hidden rounded-t-hero border border-usnee-borderStrong bg-usnee-surface shadow-card focus:outline-none',
           className
         )}
       >

@@ -8,6 +8,8 @@ export interface DialogProps {
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** 'alertdialog' for destructive confirmations. */
+  role?: 'dialog' | 'alertdialog';
 }
 
 /** Mobile-first accessible confirmation dialog using the shared sheet behavior. */

@@ -18,7 +18,7 @@ const actions = [
 export function QuickActionGrid(props: QuickActionGridProps) {
   const callbacks = { batch: props.onBatch, analytics: props.onAnalytics, safety: props.onSafety, bulk: props.onBulk };
   return (
-    <div className="grid grid-cols-4 gap-2" data-testid="home-quick-actions">
+    <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-4" data-testid="home-quick-actions">
       {actions.map(([label, Icon, key]) => (
         <button
           key={key}

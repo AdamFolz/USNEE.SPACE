@@ -13,16 +13,18 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variants: Record<ButtonVariant, string> = {
-  primary: 'border-transparent bg-usnee-brand text-white hover:bg-usnee-brand2 active:bg-usnee-brand2 disabled:border-usnee-border disabled:bg-usnee-surface2 disabled:text-usnee-text3',
+  // L4: brand затемнён в токене (белый 4.66:1); на danger — тёмные чернила (5.39:1),
+  // белый на #d9615f давал бы 3.60:1. Hover-состояния тоже проходят контраст.
+  primary: 'border-transparent bg-usnee-brand text-white hover:bg-usnee-brand/85 active:bg-usnee-brand/70 disabled:border-usnee-border disabled:bg-usnee-surface2 disabled:text-usnee-text3',
   secondary: 'border-usnee-border bg-usnee-surface2 text-usnee-text hover:border-usnee-borderStrong hover:bg-usnee-surface3',
   glass: 'border-usnee-borderSubtle bg-usnee-surface text-usnee-text hover:border-usnee-border hover:bg-usnee-surface2',
-  danger: 'border-transparent bg-usnee-danger text-white hover:bg-usnee-accent disabled:border-usnee-border disabled:bg-usnee-surface2 disabled:text-usnee-text3',
+  danger: 'border-transparent bg-usnee-danger text-usnee-void hover:bg-usnee-accent2 active:bg-usnee-accent2 disabled:border-usnee-border disabled:bg-usnee-surface2 disabled:text-usnee-text3',
   ghost: 'border-transparent bg-transparent text-usnee-text2 hover:bg-usnee-surface2'
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: 'min-h-12 px-4 text-xs',
-  md: 'min-h-12 px-5 text-sm',
+  sm: 'min-h-12 min-w-12 px-4 text-xs',
+  md: 'min-h-12 min-w-12 px-5 text-sm',
   lg: 'min-h-14 px-6 text-base'
 };
 

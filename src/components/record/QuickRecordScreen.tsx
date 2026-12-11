@@ -3,7 +3,10 @@ import { ChevronDown, ListPlus, Save } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { QuickRecordDraft } from '../../domain/record';
 import { findRecentDuplicate, lastRecordContextFromEntry, parseRecordAmount, validateRecordDraft } from '../../domain/record';
+import { createInjectionSite, getSiteBoard, type SiteBoard } from '../../domain/injectionSites';
+import type { SiteZoneId } from '../../types';
 import { useQuickRecordDefaults } from '../../hooks/useQuickRecordDefaults';
+import { clearFormDraft, loadFormDraft, saveFormDraft } from '../../pwa/draftStore';
 import { prepareRecordCommand, persistPreparedRecord, PreparedRecordCommand, reversePreparedRecord } from '../../services/recordPersistence';
 import { useAppStore } from '../../stores/appStore';
 import { applyHomeBatchRemaining } from '../../hooks/useHomeData';
@@ -60,13 +63,32 @@ export function QuickRecordScreen() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [savedCommand, setSavedCommand] = useState<PreparedRecordCommand | null>(null);
+  const [siteBoard, setSiteBoard] = useState<SiteBoard | null>(null);
+  const [siteZoneTab, setSiteZoneTab] = useState<SiteZoneId>('forearms');
+  const [siteLabel, setSiteLabel] = useState('');
   const [undoing, setUndoing] = useState(false);
   const [xpFeedback, setXpFeedback] = useState<RecordXpFeedback | null>(null);
   const commandRef = useRef<PreparedRecordCommand | null>(null);
   const baselineRef = useRef<QuickRecordDraft | null>(null);
 
+  useEffect(() => {
+    const stored = loadFormDraft<QuickRecordDraft>('quick-record');
+    if (stored) setDraft(stored);
+  }, []);
+
+  useEffect(() => {
+    if (draft && !savedCommand) saveFormDraft('quick-record', draft);
+    if (savedCommand) clearFormDraft('quick-record');
+  }, [draft, savedCommand]);
+
   const current = draft ?? defaults.draft;
   const batch = current.batchId ? defaults.batch : null;
+
+  useEffect(() => {
+    let active = true;
+    void getSiteBoard().then((board) => { if (active) setSiteBoard(board); });
+    return () => { active = false; };
+  }, []);
   const errors = useMemo(() => validateRecordDraft(current, batch), [current, batch]);
   const amount = parseRecordAmount(current.amountInput, current.amountUnit, batch?.concentration);
 
@@ -158,9 +180,19 @@ export function QuickRecordScreen() {
 
   const update = (partial: Partial<QuickRecordDraft>) => {
     commandRef.current = null;
-    setDraft({ ...current, ...partial });
+    const next = { ...current, ...partial };
+    saveFormDraft('quick-record', next);
+    setDraft(next);
     setSaveError('');
     setDuplicateOpen(false);
+  };
+
+  const createCurrentSite = async () => {
+    const site = await createInjectionSite({ zoneId: siteZoneTab, label: siteLabel.trim() || undefined });
+    setSiteLabel('');
+    setDraft({ ...current, siteId: site.id });
+    saveFormDraft('quick-record', { ...current, siteId: site.id });
+    setSiteBoard(await getSiteBoard());
   };
 
   const save = async (duplicateAcknowledged = false) => {
@@ -193,6 +225,7 @@ export function QuickRecordScreen() {
         injectionSite: prepared.entry.injectionSite
       }));
       setSavedCommand(prepared);
+      clearFormDraft('quick-record');
       setLeaveOpen(false);
     } catch (error) {
       setSaveError(describeWriteError(error));
@@ -294,13 +327,66 @@ export function QuickRecordScreen() {
           )}
         </Surface>
 
+        {current.methodId === 'inject' && siteBoard && (
+          <Surface className="space-y-3 p-4">
+            <div>
+              <h2 className="text-body-sm font-bold">Место записи</h2>
+              <p className="text-caption text-usnee-text3">Выбери точку, если хочешь отмечать её в дневнике.</p>
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Зоны места">
+              {siteBoard.zones.map(({ zone }) => (
+                <button
+                  key={zone.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={siteZoneTab === zone.id}
+                  onClick={() => setSiteZoneTab(zone.id)}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-body-sm focus-visible:ring-2 focus-visible:ring-usnee-focus ${siteZoneTab === zone.id ? 'border-usnee-accent bg-usnee-accent/15 text-usnee-accent2' : 'border-usnee-border text-usnee-text2'}`}
+                >
+                  {zone.label}
+                </button>
+              ))}
+            </div>
+            <div role="tabpanel" className="flex flex-wrap gap-2">
+              {siteBoard.zones.find(({ zone }) => zone.id === siteZoneTab)?.sites.map(({ site, displayLabel, usage }) => (
+                <button
+                  key={site.id}
+                  type="button"
+                  aria-pressed={current.siteId === site.id}
+                  onClick={() => update({ siteId: current.siteId === site.id ? undefined : site.id })}
+                  className={`min-h-11 rounded-lg border px-3 text-body-sm focus-visible:ring-2 focus-visible:ring-usnee-focus ${current.siteId === site.id ? 'border-usnee-accent bg-usnee-accent/15 text-usnee-accent2' : 'border-usnee-border bg-usnee-surface2 text-usnee-text'}`}
+                >
+                  {displayLabel}<span className="ml-2 text-caption text-usnee-text3">{usage.uses}</span>
+                </button>
+              ))}
+              <input
+                value={siteLabel}
+                onChange={(event) => setSiteLabel(event.target.value)}
+                aria-label="Название точки"
+                placeholder="Например, левая сторона"
+                className="min-h-11 min-w-36 rounded-lg border border-usnee-border bg-usnee-bg px-3 text-body-sm"
+              />
+              <button
+                type="button"
+                onClick={() => void createCurrentSite()}
+                disabled={siteLabel.trim().length === 0}
+                className="min-h-11 rounded-lg border border-dashed border-usnee-border px-3 text-body-sm text-usnee-text2 focus-visible:ring-2 focus-visible:ring-usnee-focus"
+              >
+                Добавить точку
+              </button>
+            </div>
+            {siteBoard.orphanUsages.length > 0 && (
+              <p className="text-caption text-usnee-text3">Есть записи с точками, которых больше нет в справочнике.</p>
+            )}
+          </Surface>
+        )}
+
         <div className="space-y-2">
           <p className="px-1 text-caption uppercase text-usnee-text3">Способ</p>
           <MethodPicker
             methods={METHODS}
             selectedId={current.methodId}
             onSelect={handleMethodSelect}
-            accentColor={SUBSTANCES.find((s) => s.id === current.substanceId)?.color}
           />
         </div>
 

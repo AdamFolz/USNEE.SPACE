@@ -32,7 +32,8 @@ export function BottomNav() {
               className={({ isActive }) =>
                 cx(
                   'group relative z-[1] flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 transition-[color,background-color] duration-normal ease-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus',
-                  isActive && !isPrimary && 'bg-usnee-brand/12 text-usnee-brand',
+                  // L4: brand (#c44d4a) на brand/12-заливке даёт ~3.7:1; accent2 — 5.2-5.5:1 при том же красном тоне
+                  isActive && !isPrimary && 'bg-usnee-brand/12 text-usnee-accent2',
                   isPrimary && 'text-usnee-text'
                 )
               }

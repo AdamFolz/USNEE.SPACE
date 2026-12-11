@@ -22,17 +22,19 @@ const FORBIDDEN_CLAIMS = [
 ];
 
 describe('EmergencyCallAction', () => {
-  it('renders explicit tel link with default number and regional note', () => {
+  it('renders explicit tel link with default number 112 and regional note', () => {
     render(<EmergencyCallAction />);
-    const link = screen.getByRole('link', { name: /Позвонить в экстренную службу · 103/ });
-    expect(link).toHaveAttribute('href', 'tel:103');
-    expect(screen.getByText(/Убедитесь, что он действует в вашей стране/)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /Позвонить в экстренную службу · 112/ });
+    expect(link).toHaveAttribute('href', 'tel:112');
+    expect(screen.getByText(/Убедитесь, что он работает в вашей стране/)).toBeInTheDocument();
   });
 
   it('uses a custom number and shows unverified-call notice after tap', async () => {
-    render(<EmergencyCallAction number="112" />);
-    const link = screen.getByRole('link', { name: /112/ });
-    expect(link).toHaveAttribute('href', 'tel:112');
+    render(<EmergencyCallAction number="911" />);
+    const link = screen.getByRole('link', { name: /911/ });
+    expect(link).toHaveAttribute('href', 'tel:911');
+    // The regional note belongs to the default number only.
+    expect(screen.queryByText(/Номер по умолчанию/)).not.toBeInTheDocument();
     expect(screen.queryByText(SAFETY_CALL_UNVERIFIED_RU)).not.toBeInTheDocument();
     await userEvent.click(link);
     expect(screen.getByText(SAFETY_CALL_UNVERIFIED_RU)).toBeInTheDocument();
