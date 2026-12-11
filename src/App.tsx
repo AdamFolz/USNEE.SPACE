@@ -7,8 +7,10 @@ import { hashPin } from './utils/crypto';
 import { Layout } from './components/Layout';
 import { PinLock } from './components/PinLock';
 import { Onboarding } from './components/Onboarding';
+import { lazy, Suspense } from 'react';
 import Home from './pages/Home';
-import AddEntry from './pages/AddEntry';
+const AddEntry = lazy(() => import('./pages/AddEntry'));
+const Progress = lazy(() => import('./pages/Progress').then((module) => ({ default: module.Progress })));
 import BulkAdd from './pages/BulkAdd';
 import Accounts from './pages/Accounts';
 import { History } from './pages/History';
@@ -18,10 +20,9 @@ import { Safety } from './pages/Safety';
 import { Settings } from './pages/Settings';
 import { Profile } from './pages/Profile';
 import { Partials } from './pages/Partials';
-import { Progress } from './pages/Progress';
 import Learn from './pages/Learn';
 import { initTelegramMiniApp, getTelegramStartParam, startParamToPath, subscribeTelegramViewport } from './integrations/telegram';
-import { initAnalytics, trackEvent } from './integrations/analytics';
+import { setAnalyticsConsent, trackEvent } from './integrations/analytics';
 import { useOutboxSync } from './hooks/useOutboxSync';
 
 function App() {
@@ -33,6 +34,10 @@ function App() {
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const dismissOnboarding = useAppStore((s) => s.dismissOnboarding);
   useOutboxSync(dbReady && !showOnboarding && settings.syncConsent === true && (!settings.pinHash || unlocked));
+
+  useEffect(() => {
+    setAnalyticsConsent(settings.analyticsConsent === true);
+  }, [settings.analyticsConsent]);
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -48,8 +53,6 @@ function App() {
 
   useEffect(() => {
       const unsubscribeViewport = subscribeTelegramViewport();
-      const stNow = useAppStore.getState();
-      initAnalytics({ consent: stNow.settings.analyticsConsent === true });
       initDB().then(async () => {
         setDbReady(true);
         const st = useAppStore.getState();
@@ -127,10 +130,10 @@ function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/add/bulk" element={<BulkAdd />} />
-        <Route path="/add" element={<AddEntry />} />
+        <Route path="/add" element={<Suspense fallback={<div role="status" aria-label="Загрузка записи" />}><AddEntry /></Suspense>} />
         <Route path="/history" element={<History />} />
         <Route path="/stats" element={<Stats />} />
-        <Route path="/progress" element={<Progress />} />
+        <Route path="/progress" element={<Suspense fallback={<div role="status" aria-label="Загрузка выписки" />}><Progress /></Suspense>} />
         <Route path="/learn" element={<Learn />} />
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/safety" element={<Safety />} />

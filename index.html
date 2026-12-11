@@ -9,6 +9,23 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <!--
+    CSP — meta-версия (Cloudflare/прокси намеренно не открываем: для РФ-аудитории
+    это лишний отказ на входе, см. ПЛАН 2026-12, лайфхак 14).
+    '__SCRIPT_HASHES__' подставляет build-плагин scripts/vite/prod-hardening.mjs
+    (sha256 каждого инлайнового <script> финального dist/index.html); в serve
+    содержимое meta очищается — dev-инлайн Vite нехэшируем.
+    '__API_ORIGINS__' — origin синка из VITE_API_BASE_URL на момент сборки.
+    connect-src: eu.i.posthog.com — PostHog (analytics.public.ts, хост захардкожен,
+    регион не менять без privacy-ревью); https://*.supabase.co — Supabase Edge
+    (VITE_API_BASE_URL), точный origin добавляет плагин.
+    frame-ancestors в <meta> НЕ работает по спецификации CSP: запрет/разрешение
+    встраивания надо отдавать HTTP-заголовком с прокси (webapp-manager/Pages так
+    не умеют — отложено). Сейчас рамку ограничивает сам Telegram + отсутствие
+    у приложения чувствительных postMessage-источников. Не «безопасно по умолчанию»,
+    а честно зафиксированный долг.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' '__SCRIPT_HASHES__'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://eu.i.posthog.com https://*.supabase.co '__API_ORIGINS__'; worker-src 'self'; manifest-src 'self'; form-action 'self'; upgrade-insecure-requests" />
   <title>USNEE</title>
   <script>
     (function () {
@@ -23,15 +40,26 @@
       });
     })();
   </script>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!--
+    telegram-web-app.js вендорен в public/ (скачан 03.12.2026 с https://telegram.org/js/telegram-web-app.js,
+    внутренний webAppVersion 6.0+, sha256 файла BAA788A6F686F4238DB1B82CE8E76470930AF7411B18B521EBB95A2C1480A267 —
+    только для отслеживания апдейтов, НЕ SRI: файл тихо ребилдится на стороне Telegram,
+    integrity-атрибут убил бы загрузку в WebView, ПЛАН-2026-12 промпт 6 / лайфхак 6).
+    defer: window.Telegram готов до модуля приложения (module-скрипты отложенные и идут
+    после defer-скриптов в порядке документа).
+  -->
+  <script src="/telegram-web-app.js" defer></script>
   <style>
     html, body { background: #0f0d0b; color: #efe8db; margin: 0; padding: 0; height: 100%; overflow: hidden; }
     #root { height: 100%; }
+    /* Единый шрифтовой стек: канон — --font-ui в src/design/tokens.css; здесь он
+       продублирован дословно, потому что boot-фолбэк живёт до загрузки CSS сборки. */
+    #boot-fallback { font-family: Onest, Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
   </style>
 </head>
 <body>
   <div id="root"></div>
-  <div id="boot-fallback" hidden style="position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0f0d0b;color:#efe8db;z-index:9999">
+  <div id="boot-fallback" hidden style="position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;background:#0f0d0b;color:#efe8db;z-index:9999">
     <p style="margin:0;font-size:17px;line-height:1.4">Приложение не загрузилось.</p>
     <p style="margin:0;font-size:14px;opacity:.7;max-width:32ch">Обычно помогает сброс кеша: нажмите кнопку ниже — данные на устройстве останутся.</p>
     <button id="boot-retry" type="button" style="padding:12px 20px;border-radius:12px;border:1px solid #3a332c;background:#1b1714;color:#efe8db;font-size:15px;cursor:pointer">Перезагрузить без кеша</button>
@@ -81,14 +109,9 @@
         });
       }
 
-      // Один автоматический перезапуск, когда новый service worker забирает контроль.
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.addEventListener('controllerchange', function () {
-          if (sessionStorage.getItem('usnee-sw-reloaded')) return;
-          sessionStorage.setItem('usnee-sw-reloaded', '1');
-          location.reload();
-        });
-      }
+      // Прежний авто-reload на controllerchange удалён: перезагрузку теперь решает
+      // баннер «Доступна новая версия» (src/pwa/UpdateBanner.tsx), чтобы не
+      // терять незаполненную форму записи.
     })();
   </script>
   <script type="module" src="/src/main.tsx"></script>
