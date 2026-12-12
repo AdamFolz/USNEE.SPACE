@@ -30,9 +30,12 @@ const API_ORIGIN_TOKEN = "'__API_ORIGINS__'";
 
 function inlineScriptHashes(html) {
   const hashes = [];
+  // Комментарии могут содержать слово <script> в тексте (шапка index.html) —
+  // без вырезания регексп съедает комментарий и хэширует не тот текст.
+  const clean = html.replace(/<!--[\s\S]*?-->/g, '');
   const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   let m;
-  while ((m = re.exec(html)) !== null) {
+  while ((m = re.exec(clean)) !== null) {
     const attrs = m[1] ?? '';
     const body = m[2] ?? '';
     if (/\bsrc\s*=/i.test(attrs)) continue; // внешние — не наши
