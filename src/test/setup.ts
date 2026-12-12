@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import '@testing-library/jest-dom/vitest';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
 // Node >=26 exposes an own `localStorage` global that is `undefined` without
@@ -20,4 +20,9 @@ if (typeof globalThis.localStorage === 'undefined') {
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // Любой файл, забывший вернуть реальные таймеры, не должен вешать следующие:
+  // userEvent под фейковыми таймерами ждёт пустой тик вечно.
+  vi.useRealTimers();
+});

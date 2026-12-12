@@ -10,8 +10,8 @@
     "build": "tsc && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "vitest --pool=threads --poolOptions.threads.singleThread",
-    "test:run": "vitest run --pool=threads --poolOptions.threads.singleThread",
+    "test": "vitest --pool=forks --poolOptions.forks.minForks=1 --poolOptions.forks.maxForks=2",
+    "test:run": "vitest run --pool=forks --poolOptions.forks.minForks=1 --poolOptions.forks.maxForks=2",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 10"
   },
   "dependencies": {
