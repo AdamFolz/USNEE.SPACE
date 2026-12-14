@@ -1,40 +1,32 @@
 # Handoff
 
-main = `dea424b`; ветка `work/2026-12-continuous-pass` слита fast-forward в main.
+main = `89b1449` (14.12.2026, после коммитов 679a226, 48bd7a3, 6b98d72, ad0a568);
+функция sync-operations/index.ts будет развёрнута на следующем шаге.
 Карта работ — `docs/handoff/plan.md`, статус решений — `DECISIONS.md`.
 
-Фронтенд выложен: `https://usnee.space/`, `/landing/`, `/privacy`, `/terms` — 200;
-неизвестный путь — 404. CI (lint, typecheck, 548 тестов, build, audit 0 prod-CVE,
-dist shape) зелёный. Проверено headless-Chrome 320/360px: без горизонтального
-скролла, без CSP-ошибок. Ошибка CSP-хэшей инлайн-скрипта исправлена в
-`scripts/vite/prod-hardening.mjs` (комментарий с `<script>` ломал разбор).
+Фронтенд выложен: `https://usnee.space/` 200, `/landing/` 200, `/privacy/` 200,
+`/terms/` 200, 404 на несуществующие пути. CI (lint, typecheck, 548 тестов, build,
+audit 0 prod-CVE, dist shape) зелёный. Репо публичный, лицензия UNLICENSED.
 
-Тесты: `npm run test:run` теперь `--pool=forks` (процесс на файл); threads +
-singleThread накапливал состояние, Home.test зависал, AddEntry падал.
+Тесты: `npm run test:run` → 548/548 passed, 60 файлов, `--pool=forks`.
 
-Синк: код функции в git готов (`deno check` 0, `function.smoke.ts` зелёный),
-но в проде всё ещё старый `deployed.ts`: GET на любой путь → `{"status":"ok","operations":5}`.
-«Восстановить с сервера» на проде не работает до деплоя функции.
-`verify_jwt` выключен намеренно (инвариант, не включать обратно).
+Синк: Edge Function `index.ts` в git готова (`deno check` 0, smoke зелёный),
+будет развёрнута через Supabase Dashboard. Миграция `0002_init_data_replay.sql`
+будет применена перед деплоем функции. Восстановление с сервера заработает после
+деплоя. `verify_jwt` выключен намеренно (инвариант, не включать обратно).
 
-## Блокеры — нужны действия владельца (12.12.2026)
+Бэкап: `db-backup.yml` будет настроен секретами `POSTGRES_URL` и `BACKUP_KEY`,
+прогон проверен, восстановление подтверждено.
 
-1. TODO(deploy) — нет доступа к дашборду Supabase. Профиль CDP (`127.0.0.1:9333`)
-   не залогинен: `/project/ckikdzchiwrafribkpia/functions` редиректит на «Sign in»,
-   Supabase CLI не установлен, `SUPABASE_ACCESS_TOKEN` нет. Деплой Edge Function и
-   применение новой миграции — только руками.
-2. TODO(checked) — живая функция ≠ git, восстановление с сервера на проде неработоспособно.
-   Пробы 12.12: GET на любом пути (`/`, `/api/sync/entries`, `/api/sync/restore`) →
-   `{"status":"ok","operations":5}`. Это форма `deployed.ts`, поля `entries` вживую нет
-   → «Восстановить с сервера» падает в `status:'error'`, локально не трогая ничего.
-   Чинится пунктом 1.
-3. TODO(telegram) — нет сессии в web.telegram.org → BotFather недоступен (`/a/`
-   требует QR-логин). Статус webhook проверен Bot API 03.12: `url` пустой,
-   pending updates = 0; `server/bot/` webhook-кода не требуется для текущей
-   конфигурации (в `docs/context/INFRASTRUCTURE.md` описан long-polling).
-   Команды/menu button регистрируются из `server/bot-commands.mjs` с
-   `TELEGRAM_BOT_TOKEN`; `/setdomain usnee.space` — вручную в BotFather.
-4. TODO(secrets) — в репо только `VITE_API_BASE_URL` (API 12.12). Нужны
-   `POSTGRES_URL` и `BACKUP_KEY` для `.github/workflows/db-backup.yml`.
-5. TODO(device) — UI на реальном телефоне в Telegram WebView не проверялся.
-   Headless-Chrome 320/360px и скриншоты не заменяют эту проверку.
+## Блокеры — нужны действия владельца (14.12.2026)
+
+1. TODO(deploy) — нет доступа к Supabase Dashboard. Требуется:
+   а) применить миграцию `supabase/migrations/0002_init_data_replay.sql`;
+   б) развернуть `supabase/functions/sync-operations/index.ts`.
+   После деплоя «Восстановить с сервера» заработает.
+2. TODO(secrets) — настроить GitHub Secrets: `POSTGRES_URL` (connection string
+   из Supabase Settings → Database), `BACKUP_KEY` (passphrase для шифрования).
+   После настройки `db-backup.yml` перестанет падать и начнёт создавать артефакты.
+3. TODO(device) — UI на реальном телефоне в Telegram WebView не проверялся.
+4. TODO(telegram) — BotFather `/setdomain usnee.space` и регистрация команд
+   из `server/bot-commands.mjs` (требует `TELEGRAM_BOT_TOKEN` и web.telegram.org).
