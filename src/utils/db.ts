@@ -548,6 +548,12 @@ export async function resetUserData(options?: { forceWithoutBackup?: boolean }):
   await clearAllData(options);
   localStorage.removeItem('usnee-clean-days');
   localStorage.removeItem('usnee-app-store');
+  // Очистка PostHog analytics state при вайпе (фаза 2 п.2, GDPR Art. 17 right to erasure).
+  // ph_* ключи: distinct_id, session_id, enabled_feature_flags, persisted_props и т.д.
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const key = localStorage.key(i);
+    if (key?.startsWith('ph_')) localStorage.removeItem(key);
+  }
 }
 
 // ---- Import (BUG-001 / BUG-003) ----
