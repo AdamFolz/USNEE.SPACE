@@ -87,7 +87,7 @@
         "npm:posthog-js@^1.424.1",
         "npm:puppeteer-core@^25.16.0",
         "npm:react-dom@^18.3.1",
-        "npm:react-router-dom@^6.26.0",
+        "npm:react-router-dom@^7.18.7",
         "npm:react@^18.3.1",
         "npm:recharts@^2.12.7",
         "npm:tailwindcss@^3.4.6",

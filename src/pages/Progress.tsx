@@ -23,7 +23,7 @@ import { getEntries, getMoods, getSleep, getWater, getBatches } from '../utils/d
 import { startOfDay } from '../utils/date';
 import { aggregateSimpleStats, cleanStreak, filterEntriesByPeriod, type StatsPeriod } from '../domain/stats';
 import { evaluateUnlockedAchievements } from '../domain/achievements';
-import { daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
+import { countRankEligibleAchievements, daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
 import { RANK_ICONS, RANK_TONE } from '../constants/rankVisuals';
 import { ACHIEVEMENTS } from '../constants/triggers';
 import { calculateXpSnapshot, getLevelName, xpForLevel } from '../domain/gamification';
@@ -115,7 +115,7 @@ export function Progress() {
       rankSnapshot({
         totalEntries: liveEntries.length,
         daysWithEntries: daysWithEntries(liveEntries.map((entry) => entry.timestamp), startOfDay),
-        achievementsCount: unlocked.size,
+        achievementsCount: countRankEligibleAchievements(unlocked),
         regularity
       }),
     [liveEntries, unlocked, regularity]
