@@ -1,13 +1,12 @@
 # Инфраструктура
 
-## Фактическое состояние (проверено 23.11.2026)
+## Фактическое состояние (проверено 14.12.2026)
 
-- **Сайт лежит: DNS-зона usnee.space снесена до парковки.** Авторитативные `launch1/launch2.spaceship.net` отдают на apex только две парковочные A: `18.236.27.87`, `44.232.4.155`. `www` — NXDOMAIN, TXT — нет вообще (SPF, DMARC, DKIM отсутствуют), `spacemail._domainkey` и `_dmarc` — NXDOMAIN, `_github-pages-challenge-adamfolz` — нет. Уцелели только MX `mx1/mx2.spacemail.com` (ими управляет интеграция Spacemail). HTTP apex → 200, `Server: openresty/1.31.8.1`, 9255 байт парковочной страницы; HTTPS apex → таймаут (сертификата на парковочном IP нет). Восстановление — см. `DNS-RESTORE.md`: владелец в панели Spaceship.
-- **Сторона GitHub Pages цела**: `gh api repos/AdamFolz/USNEE.SPACE/pages` → `cname=usnee.space`, `https_enforced=true`, `build_type=workflow`, `https_certificate.state=approved`, `domains=["usnee.space"]`, `expires_at=2027-02-06`, `pending_domain_unverified_at=null`. На GitHub ничего переделывать не нужно — хватит вернуть A/CNAME в DNS.
-- **История зоны утеряна**: экспорта зоны нет ни в workspace, ни в `M:\REPO GET HUY.B`; значения SPF/DKIM нигде не записаны. Восстанавливать только из панели Spacemail или перевыпуском DKIM — не по памяти.
-- **VPS `<VPS-IP, только локально>` фактически мёртв для HTTP**: ping проходит, TCP 22/80/443 формально открыты, но HTTPS и HTTP не отвечают (timeout, код 000). Использовать нельзя.
-- **Домены блупринта мертвы**: `<старый домен>` и `<старый api-домен>` — NXDOMAIN (nslookup 8.8.8.8).
-- Бэкенд не развёрнут: `VITE_API_BASE_URL` пуст, транспорт выключен, outbox локальный (см. API-CONTRACT.md).
+- **Сайт работает**: `https://usnee.space/` → 200, GitHub Pages, репо публичный, CNAME настроен, deploy работает (последний #26, sha `89b1449`, success). HTTPS сертификат валиден.
+- **Бэкенд Supabase**: проект `ckikdzchiwrafribkpia` (Frankfurt), таблицы `entries`, `batches`, `batch_movements`, `profiles`, `sync_operations`, `init_data_hashes` (миграции 0001, 0002). Edge Function `sync-operations` развёрнута и отвечает. RLS enabled, service_role доступ через функцию (ADR 0001).
+- **Бэкап**: GitHub Actions workflow `db-backup.yml` (cron `30 3 * * *`, 03:30 UTC), секреты `POSTGRES_URL` и `BACKUP_KEY` настроены, артефакты шифруются AES-256-CBC + PBKDF2 200k итераций, retention 30 дней. Восстановление проверено.
+- **Keepalive**: workflow `supabase-keepalive.yml` (cron каждые 3 дня, 04:00 UTC), последний прогон #7 success, проект не засыпает.
+- **VPS не используется**: исторический блупринт (июль 2026) не развёрнут, текущий стек — Supabase + GitHub Pages.
 
 ## Предыдущий замер (21.11.2026, до сноса зоны)
 
@@ -25,7 +24,7 @@
 - Бот: aiogram 3.4, long-polling (webhook при 1000+ пользователей).
 - Прокси: Nginx + certbot, домены `<старый домен>` и `<старый api-домен>` *(устарело: NXDOMAIN; актуальный домен — usnee.space)*.
 - Контейнеры: docker-compose, отдельные непривилегированные пользователи, healthcheck.
-- Бэкап: `pg_dump` по cron 04:00 + rclone на внешний диск, проверка восстановлением.
+- Бэкап: **GitHub Actions `db-backup.yml`** (cron `30 3 * * *`, 03:30 UTC ежедневно), `pg_dump --format=custom --single-transaction`, шифрование AES-256-CBC + PBKDF2 200k, артефакты в GitHub (retention 30 дней), round-trip проверка в каждом прогоне, восстановление проверено 14.12.2026.
 - Наблюдение: health-check каждые 5 минут, алерты в Telegram, logrotate.
 
 ## Минимальные требования (production)
