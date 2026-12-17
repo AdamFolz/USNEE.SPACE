@@ -1,3 +1,4 @@
+import { accountId } from '../integrations/account';
 import { accountKey } from '../integrations/account';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -333,13 +334,13 @@ export default function Profile() {
         <div className="flex items-start justify-between gap-3 pr-14">
           <div>
             <h1 className="display text-title-xl text-usnee-text">Самоконтроль</h1>
-            <p className="mt-1 text-sm text-usnee-text2">Профиль · сон, настроение, лимиты</p>
+            <p className="mt-1 text-sm text-usnee-text2">{accountId() ? `Telegram · ID ${accountId()}` : 'Локальный дневник'}</p>
             <button
               type="button"
               onClick={() => navigate('/accounts')}
               className="mt-1 text-caption text-usnee-text3 underline decoration-usnee-border underline-offset-2 transition-colors hover:text-usnee-text"
             >
-              {activeAccount ? `Аккаунт «${activeAccount.name}»` : 'Аккаунт — по желанию'}
+              {activeAccount ? `Копии · ${activeAccount.name}` : 'Локальные копии'}
             </button>
           </div>
           <button

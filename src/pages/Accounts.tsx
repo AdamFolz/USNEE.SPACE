@@ -52,10 +52,10 @@ export default function Accounts() {
       await putAccount(account);
       updateSettings({ activeAccountId: account.id });
       setName('');
-      setNotice({ tone: 'success', text: `Аккаунт «${account.name}» создан` });
+      setNotice({ tone: 'success', text: `Папка «${account.name}» создана` });
       await refresh();
     } catch {
-      setNotice({ tone: 'danger', text: 'Не удалось создать аккаунт' });
+      setNotice({ tone: 'danger', text: 'Не удалось создать папку' });
     } finally {
       setBusy(false);
     }
@@ -101,7 +101,7 @@ export default function Accounts() {
     try {
       await deleteAccount(account.id);
       if (account.id === activeId) updateSettings({ activeAccountId: undefined });
-      setNotice({ tone: 'info', text: `Аккаунт «${account.name}» удалён` });
+      setNotice({ tone: 'info', text: `Папка «${account.name}» удалена` });
       await refresh();
     } finally {
       setBusy(false);
@@ -110,15 +110,15 @@ export default function Accounts() {
 
   return (
     <div className="space-y-5 pb-8">
-      <TopBar title="Аккаунт" eyebrow="ПО ЖЕЛАНИЮ" onBack={() => navigate('/settings')} />
+      <TopBar title="Локальные копии" eyebrow="ПО ЖЕЛАНИЮ" onBack={() => navigate('/settings')} />
 
-      <InlineNotice tone="info" title="Аккаунт пока локальный">
-        Данные лежат на этом устройстве. Аккаунт — имя и сохранённые копии, а не сервер. Пароль и почта не нужны.
+      <InlineNotice tone="info" title="Копии на устройстве">
+        Папки хранят снимки дневника только на этом устройстве. Переключение папки не меняет аккаунт Telegram.
       </InlineNotice>
 
       <Surface className="space-y-3 p-4">
         <label className="block text-caption uppercase tracking-[.12em] text-usnee-text3" htmlFor="account-name">
-          Новый аккаунт
+          Новая папка
         </label>
         <div className="flex gap-2">
           <input
@@ -129,7 +129,7 @@ export default function Accounts() {
             maxLength={32}
             className="min-h-12 min-w-0 flex-1 rounded-md border border-usnee-border bg-usnee-surface px-3 text-body-sm text-usnee-text outline-none placeholder:text-usnee-text3 focus-visible:ring-2 focus-visible:ring-usnee-focus"
           />
-          <Button onClick={() => void createAccount()} loading={busy} disabled={Boolean(nameError)} iconOnly aria-label="Создать аккаунт">
+          <Button onClick={() => void createAccount()} loading={busy} disabled={Boolean(nameError)} iconOnly aria-label="Создать папку">
             <Plus className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
@@ -144,11 +144,11 @@ export default function Accounts() {
         <Surface className="p-5 text-center">
           <UserRound className="mx-auto h-6 w-6 text-usnee-text3" aria-hidden="true" />
           <p className="mt-2 text-body-sm text-usnee-text2">
-            Аккаунтов нет. Без них приложение работает так же — аккаунт нужен только для копий.
+            Папок пока нет. Создай папку, чтобы сохранять локальные копии.
           </p>
         </Surface>
       ) : (
-        <section className="space-y-3" aria-label="Аккаунты">
+        <section className="space-y-3" aria-label="Папки">
           {accounts.map((account) => {
             const isActive = account.id === activeId;
             return (

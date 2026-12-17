@@ -1,3 +1,4 @@
+import { accountId } from '../integrations/account';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
@@ -291,10 +292,10 @@ export default function Settings() {
       <Surface className="flex items-center gap-3 p-4">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-usnee-surface2 text-usnee-text2"><UserRound className="h-5 w-5" /></div>
         <div className="min-w-0 flex-1">
-          <p className="text-title-md">Аккаунт</p>
-          <p className="mt-1 text-body-sm text-usnee-text2">Имя и сохранённые копии. Не обязателен — данные и так на устройстве.</p>
+          <p className="text-title-md">{accountId() ? 'Аккаунт Telegram' : 'Локальный дневник'}</p>
+          <p className="mt-1 text-body-sm text-usnee-text2">{accountId() ? `ID ${accountId()} · Локальные копии` : 'Копии на устройстве. Для входа открой Mini App в Telegram.'}</p>
         </div>
-        <Button variant="ghost" iconOnly aria-label="Открыть аккаунты" onClick={() => navigate('/accounts')}><ChevronRight className="h-5 w-5" /></Button>
+        <Button variant="ghost" iconOnly aria-label="Открыть локальные копии" onClick={() => navigate('/accounts')}><ChevronRight className="h-5 w-5" /></Button>
       </Surface>
 
       <Surface className="p-4">
@@ -306,9 +307,9 @@ export default function Settings() {
             <p className="text-title-md">Синхронизация</p>
             <p className="mt-1 text-body-sm text-usnee-text2">
               {!syncConfig
-                ? 'Выключена: сервера пока нет. Записи остаются на устройстве.'
+                ? 'Для синхронизации войди через Telegram. Записи пока остаются на устройстве.'
                 : settings.syncConsent === true
-                  ? `Включена: ${syncConfig.apiBaseUrl}. Статус — только после ответа сервера.`
+                  ? `Включена для Telegram ID ${accountId()}.`
                   : 'Доступна: записи будут уходить на сервер только после твоего согласия.'}
             </p>
           </div>
