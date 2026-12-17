@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { verifyPin } from '../utils/crypto';
-import { resetUserData } from '../utils/db';
 import { useAppStore } from '../stores/appStore';
 
 interface PinLockProps {
@@ -8,7 +7,6 @@ interface PinLockProps {
   onUnlock: () => void;
 }
 
-const WIPE_AFTER_ATTEMPTS = 5;
 
 export function PinLock({ pinHash, onUnlock }: PinLockProps) {
   const [input, setInput] = useState('');
@@ -31,10 +29,6 @@ export function PinLock({ pinHash, onUnlock }: PinLockProps) {
     return () => window.clearInterval(id);
   }, [locked]);
 
-  const handleWipe = async () => {
-    await resetUserData();
-    window.location.reload();
-  };
 
   const handleDigit = (d: string) => {
     if (checking || locked) return;
@@ -50,15 +44,11 @@ export function PinLock({ pinHash, onUnlock }: PinLockProps) {
             resetPinAttempts();
             setTimeout(onUnlock, 200);
           } else {
-            const attemptsAfter = pinAttempts + 1;
             registerPinFailure();
             setTimeout(() => {
               setInput('');
               setError(true);
               setChecking(false);
-              if (attemptsAfter >= WIPE_AFTER_ATTEMPTS) {
-                void handleWipe();
-              }
             }, 200);
           }
         })
@@ -80,7 +70,6 @@ export function PinLock({ pinHash, onUnlock }: PinLockProps) {
   const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
   // Для скринридера: PIN-поля нет (это клавиатура), поэтому состояние ввода,
   // ошибка и счётчик попыток объявляются через скрытые live-регионы.
-  const announceAttempts = Math.max(0, Math.min(pinAttempts, WIPE_AFTER_ATTEMPTS));
 
   return (
     <div
@@ -144,7 +133,7 @@ export function PinLock({ pinHash, onUnlock }: PinLockProps) {
             Неверный PIN
           </p>
           <p className="sr-only" aria-live="assertive">
-            {`Попытка ${announceAttempts} из ${WIPE_AFTER_ATTEMPTS}.`}
+            {`Попытка ${pinAttempts}.`}
           </p>
         </>
       )}

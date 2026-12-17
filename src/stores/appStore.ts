@@ -63,9 +63,8 @@ export const useAppStore = create<AppState>()(
       pinLockedUntil: 0,
       registerPinFailure: () => {
         const attempts = get().pinAttempts + 1;
-        // Backoff ladder: 1s -> 2s -> 5s -> 15s -> wipe (5th failure)
-        const delays = [1000, 2000, 5000, 15000];
-        const lockUntil = attempts <= delays.length ? Date.now() + delays[attempts - 1] : 0;
+        const delays = [1000, 2000, 5000, 15000, 60000];
+        const lockUntil = Date.now() + delays[Math.min(attempts, delays.length) - 1];
         set({ pinAttempts: attempts, pinLockedUntil: lockUntil });
       },
       resetPinAttempts: () => set({ pinAttempts: 0, pinLockedUntil: 0 }),
