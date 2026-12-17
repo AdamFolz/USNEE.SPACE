@@ -1,84 +1,56 @@
-# Supabase Migration & Function Deploy — Manual Steps Required
+# Supabase Migration & Function Deploy
 
 ## Prerequisites
-- Supabase CLI installed: `npm install -g supabase` ✅
-- Access to Supabase Dashboard (logged in)
+- Supabase CLI 3.6.0, авторизован (`supabase projects list` работает), проект слинкован
+  (`supabase/.temp/linked-project.json` → `ckikdzchiwrafribkpia`).
+- Для команд, пишущих в БД (`migration repair`, `db push`), нужен пароль БД владельца
+  (`-p` или запрос CLI). В чат его не присылать.
 
 ## Status (17.12.2026, проверено read-only)
-- ✅ Supabase CLI авторизован, проект слинкован (`supabase projects list`).
-- ✅ Edge Function `sync-operations` задеплоена 17.12 (ACTIVE, version 5); исходник в проде = HEAD `index.ts`.
+- ✅ Edge Function `sync-operations` задеплоена 17.12.2026 (ACTIVE, version 5); исходник в проде = HEAD `index.ts`.
 - 🔴 GET-маршруты данных в проде не достижимы (`GET /api/sync/entries` → пинг `{"status":"ok","operations":5}`).
   Причина локализована в разборе пути; фикс `195ad84` ждёт повторного деплоя (согласование владельца).
-- ⏸️ Migration `0002_init_data_replay.sql` НЕ применена: `public.init_data_hashes` отсутствует.
-- ⏸️ Migration history пуста: схемы `supabase_migrations` нет; baseline 0001 через `migration repair` ждёт согласования.
-- 🔴 «Восстановить с сервера» на проде получает пустоту → restore не работает до п. выше.
+- ⏸️ `0002_init_data_replay.sql` НЕ применена: `public.init_data_hashes` отсутствует.
+- ⏸️ История миграций пуста: схемы `supabase_migrations` нет; `supabase migration list --remote` → remote пусто.
 
-## Required Actions
-
-### 1. Login to Supabase CLI
-```powershell
-supabase login
-# Opens browser, authorize, CLI will save token
-```
-
-### 2. Link Project
+## Baseline 0001 (только после согласования с владельцем)
+`0001_sync_schema.sql` в production уже полностью реализована (колонки, типы, defaults,
+PK/FK/CHECK, индексы, RLS сверены 17.12.2026 read-only запросами).
 ```powershell
 cd M:\USNEE.SPACE\app
-supabase link --project-ref ckikdzchiwrafribkpia
+supabase migration repair --status applied 0001 --remote
+supabase migration list --remote   # 0001 должна появиться в колонке Remote
 ```
 
-### 3. Apply Migration 0002
+## 0002 (после baseline)
 ```powershell
-# Check current migrations:
-supabase db remote list
-
-# Apply if 0002 is missing:
-supabase db push
-# Or via Dashboard: SQL Editor → paste content of supabase/migrations/0002_init_data_replay.sql → Run
+supabase db push --remote --dry-run --skip-vault   # должен предложить ТОЛЬКО 0002
+supabase db push --remote                         # без --remote уйдёт в локальную БД 127.0.0.1:54322
+# Или Dashboard → SQL Editor → содержимое supabase/migrations/0002_init_data_replay.sql → Run
 ```
+0002 создаёт `init_data_hashes` (hash, user_id, auth_date, first/last_seen_at), индекс
+`idx_init_data_hashes_user_auth`, RLS без политик.
 
-**Migration 0002 creates:**
-- Table `init_data_hashes` (init_data_hash, user_id, auth_date, created_at)
-- Index on `user_id` and `auth_date`
-- Enables replay attack protection (ADR 0001 requirement)
-
-### 4. Deploy Edge Function
+## Функция (после фикса 195ad84)
 ```powershell
-cd M:\USNEE.SPACE\app
 supabase functions deploy sync-operations --project-ref ckikdzchiwrafribkpia
 ```
 
-**What changes:**
-- Production function will handle `/api/sync/entries`, `/api/sync/batches`, `/api/sync/batch-movements`, `/api/sync/profiles`
-- GET requests return actual data (not just `{"status":"ok","operations":5}`)
-- «Восстановить с сервера» will work correctly
-- Replay protection via `init_data_hashes` becomes active
-
-### 5. Verify
+## Verify
 ```powershell
-# Test restore endpoint:
-curl https://ckikdzchiwrafribkpia.supabase.co/functions/v1/sync-operations/api/sync/entries
+# Без initData ожидается 401 MISSING_INIT_DATA, НЕ {"status":"ok","operations":5}
+curl.exe -s -w " %{http_code}" https://ckikdzchiwrafribkpia.supabase.co/functions/v1/sync-operations/api/sync/entries
 
-# Should return: {"entries":[...]} or {"entries":[]} if no data
-# NOT: {"status":"ok","operations":5}
+# Таблица и RLS
+supabase db query --remote --read-only "select relrowsecurity from pg_class where relname='init_data_hashes'"
 ```
+- [ ] `GET /api/sync/entries` без initData → 401 (не пинг).
+- [ ] `init_data_hashes` существует, RLS включён, политик 0.
+- [ ] Replay: один initData дважды → второй запрос 401 `REPLAY_DETECTED` (нужен живой клиент).
+- [ ] Restore из приложения: создать запись → удалить локально → «Восстановить с сервера» → запись появилась (нужен телефон).
 
-## Alternative: Dashboard UI
-If CLI fails:
-1. **Migration**: Dashboard → SQL Editor → paste `0002_init_data_relay.sql` → Run
-2. **Function**: Dashboard → Edge Functions → sync-operations → Edit → paste `index.ts` content → Deploy
-
-## Safety Notes
-- Migration 0002 is **additive only** (CREATE TABLE IF NOT EXISTS, no data modification)
-- Function deployment is **atomic** (old version serves until new one is healthy)
-- Both operations are **reversible** (rollback via Dashboard or `supabase db reset --linked`)
-
-## Post-Deploy Checklist
-- [ ] Table `init_data_hashes` exists: `SELECT * FROM init_data_hashes LIMIT 1;`
-- [ ] Function responds with data: `GET /api/sync/entries` → `{"entries":[]}`
-- [ ] Replay protection works: same `initData` twice → second returns 401 `REPLAY_DETECTED`
-- [ ] Restore from server in app works (creates record → delete locally → restore → record appears)
-
----
-Created: 14.12.2026
-Blocker for: Production sync, server restore, replay protection
+## Safety
+- 0002 аддитивная: `CREATE TABLE IF NOT EXISTS`, данные не меняются.
+- Деплой функции атомарный: старая версия служит до готовности новой.
+- Не использовать `supabase db reset --linked` как откат production. Откат функции — повторный
+  деплой предыдущей версии; откат 0002 (если понадобится) — `drop table init_data_hashes` только по согласованию.
