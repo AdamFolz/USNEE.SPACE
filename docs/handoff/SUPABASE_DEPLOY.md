@@ -52,8 +52,17 @@ supabase db query --remote --read-only "select relrowsecurity from pg_class wher
 - [ ] Replay: один initData дважды → второй запрос 401 `REPLAY_DETECTED` (нужен живой клиент).
 - [ ] Restore из приложения: создать запись → удалить локально → «Восстановить с сервера» → запись появилась (нужен телефон).
 
+## Rollback
+- `0002` (если понадобится, только по согласованию):
+  ```sql
+  drop index if exists public.idx_init_data_hashes_user_auth;
+  drop table if exists public.init_data_hashes;
+  ```
+  В таблице только sha256 initData-строк (без PII); функция без неё деградирует с логом
+  `replay store unavailable`, подпись продолжает проверяться.
+- Функция: повторный деплой предыдущей версии (`supabase functions deploy ... --no-verify-jwt --use-api`).
+- НЕ использовать `supabase db reset --linked` как откат production.
+
 ## Safety
 - 0002 аддитивная: `CREATE TABLE IF NOT EXISTS`, данные не меняются.
 - Деплой функции атомарный: старая версия служит до готовности новой.
-- Не использовать `supabase db reset --linked` как откат production. Откат функции — повторный
-  деплой предыдущей версии; откат 0002 (если понадобится) — `drop table init_data_hashes` только по согласованию.
