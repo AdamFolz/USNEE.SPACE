@@ -15,6 +15,15 @@
 ## Baseline 0001 (только после согласования с владельцем)
 `0001_sync_schema.sql` в production уже полностью реализована (колонки, типы, defaults,
 PK/FK/CHECK, индексы, RLS сверены 17.12.2026 read-only запросами).
+
+Что делает `migration repair` при отсутствии истории (установлено по исходникам supabase/cli,
+`apps/cli-go/pkg/migration/history.go` → `CreateMigrationTable` и `internal/migration/repair/repair.go`):
+1. `CREATE SCHEMA IF NOT EXISTS supabase_migrations`;
+2. `CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY)`;
+3. `ALTER TABLE ... ADD COLUMN IF NOT EXISTS statements text[] / name text`;
+4. UPSERT версии (для `--status applied`) или DELETE (для `--status reverted`).
+SQL самой миграции НЕ выполняется, прикладные таблицы не затрагиваются. Отсутствие схемы истории не блокер.
+
 ```powershell
 cd M:\USNEE.SPACE\app
 supabase migration repair --status applied 0001 --remote
