@@ -24,6 +24,7 @@ import InjectionMap from './pages/InjectionMap';
 import Learn from './pages/Learn';
 import { initTelegramMiniApp, getTelegramStartParam, startParamToPath, subscribeTelegramViewport } from './integrations/telegram';
 import { setAnalyticsConsent, trackEvent } from './integrations/analytics';
+import { useAccountRestore } from './hooks/useAccountRestore';
 import { useOutboxSync } from './hooks/useOutboxSync';
 
 function App() {
@@ -34,7 +35,10 @@ function App() {
   const settings = useAppStore((s) => s.settings);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const dismissOnboarding = useAppStore((s) => s.dismissOnboarding);
-  useOutboxSync(dbReady && !showOnboarding && settings.syncConsent === true && (!settings.pinHash || unlocked));
+  const syncEnabled = dbReady && settings.onboardingCompleted === true && !showOnboarding
+    && settings.syncConsent === true && (!settings.pinHash || unlocked);
+  useOutboxSync(syncEnabled);
+  useAccountRestore(syncEnabled);
 
   useEffect(() => {
     setAnalyticsConsent(settings.analyticsConsent === true);

@@ -316,7 +316,7 @@ export default function Settings() {
         </div>
         {syncConfig && (
           <label className="mt-3 flex items-center justify-between gap-3 border-t border-usnee-surface2 pt-3">
-            <span className="text-body-sm text-usnee-text">Отправлять записи на сервер</span>
+            <span className="text-body-sm text-usnee-text">Отправлять записи и получать недостающие</span>
             <input
               type="checkbox"
               className="h-5 w-5 accent-[var(--usnee-brand,#6C7CFF)]"
@@ -327,7 +327,7 @@ export default function Settings() {
         )}
         {syncConfig && settings.syncConsent === true && (
           <p className="mt-2 text-caption text-usnee-text3">
-            Синхронизация экспериментальная: сначала проверь на одной записи.
+            Недостающие записи загружаются при включении, запуске и возвращении сети. Правки на другом устройстве не заменяют местные записи.
           </p>
         )}
         {syncConfig && settings.syncConsent === true && (
