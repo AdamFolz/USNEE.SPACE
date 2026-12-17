@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { SiteZoneId } from '../types';
 import {
   SITE_ZONES,
@@ -134,15 +134,21 @@ export default function InjectionMap() {
       {loading ? (
         <p className="text-body-sm text-usnee-text2">Загрузка…</p>
       ) : cards.length === 0 ? (
-        <Surface className="p-4">
-          <p className="text-body-sm text-usnee-text2">В этой зоне точек пока нет.</p>
+        <Surface className="flex flex-col items-center gap-2 p-6 text-center">
+          <MapPin className="h-8 w-8 text-usnee-text3" aria-hidden="true" />
+          <p className="text-body-sm font-semibold text-usnee-text">В этой зоне ещё нет точек</p>
+          <p className="text-caption text-usnee-text2">Добавь точку ниже, чтобы отмечать её в записях.</p>
         </Surface>
       ) : (
         <div className="space-y-2">
-          {cards.map((card) => {
+          {cards.map((card, index) => {
             const state = STATE_TEXT[card.usage.state];
             return (
-              <Surface key={card.site.id} className="space-y-2 p-3">
+              <Surface
+                key={card.site.id}
+                className="animate-stagger-in space-y-2 p-3"
+                style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
+              >
                 <div className="flex items-center justify-between gap-2">
                   {renamingId === card.site.id ? (
                     <div className="flex min-w-0 flex-1 items-center gap-1">
