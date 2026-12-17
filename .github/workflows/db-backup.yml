@@ -37,6 +37,19 @@ jobs:
   dump:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Изолированная цель для проверки восстановления: эфемерный контейнер, не production.
+    services:
+      restore-target:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: restore-check
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - name: Checkout
         # Нужен для supabase/prod-ca-2021.crt (PGSSLROOTCERT). Тот же пин, что в deploy.yml.
@@ -117,3 +130,19 @@ jobs:
             -in "usnee-$stamp.dump.enc" -out roundtrip.dump
           pg_restore --list roundtrip.dump > /dev/null
           echo "round-trip ok"
+
+      - name: Restore check (public schema into ephemeral postgres)
+        # Восстановление в изолированный контейнер (не production): доказывает, что дамп пригоден.
+        env:
+          PGPASSWORD: restore-check
+        run: |
+          psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -c "select 1" > /dev/null
+          pg_restore --no-owner --no-privileges --schema=public --exit-on-error \
+            -h 127.0.0.1 -p 5433 -U postgres -d postgres roundtrip.dump
+          psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -At \
+            -c "select 'sync_operations=' || (to_regclass('public.sync_operations') is not null)" \
+            -c "select 'entries=' || (to_regclass('public.entries') is not null)" \
+            -c "select 'batches=' || (to_regclass('public.batches') is not null)" \
+            -c "select 'batch_movements=' || (to_regclass('public.batch_movements') is not null)" \
+            -c "select 'profiles=' || (to_regclass('public.profiles') is not null)" \
+            -c "select 'rls_tables=' || count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity"
