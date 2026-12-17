@@ -1,6 +1,6 @@
 import type { EntrySyncRecord } from '../contracts/persistence';
 import type { OutboxOperation, SyncAcknowledgement } from '../contracts/sync';
-import { getTelegramWebApp } from '../integrations/telegram';
+import { accountTransport } from '../integrations/account';
 import {
   acknowledgeOutboxOperation,
   claimOutboxOperation,
@@ -45,15 +45,8 @@ export function parseTelegramAuthDate(raw: string): number | null {
   }
 }
 
-// Литеральные обращения к import.meta.env: Vite подставляет их на сборке.
-// Через `import.meta.env[name]` значение в прод-бандле не подставляется.
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
-const ALLOW_DEV_INITDATA = import.meta.env.VITE_ALLOW_DEV_INITDATA === '1';
-
 export function getSyncTransportConfig(): SyncTransportConfig | null {
-  const realInitData = getTelegramWebApp()?.initData?.trim() ?? '';
-  const initData = realInitData || (ALLOW_DEV_INITDATA ? 'dev-init-data' : '');
-  return API_BASE_URL && initData ? { apiBaseUrl: API_BASE_URL, initData } : null;
+  return accountTransport();
 }
 
 function isAcknowledgement(value: unknown, operation: OutboxOperation): value is SyncAcknowledgement {
