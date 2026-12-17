@@ -31,3 +31,14 @@ it('clears local settings when explicitly skipping a backup', async () => {
   await resetUserData({ forceWithoutBackup: true });
   expect(localStorage.getItem('usnee-clean-days')).toBeNull();
 });
+
+it('does not overwrite later edits or reattach an old queue on repeated restore', async () => {
+  const db = await getDB();
+  await db.put('entries', { id: 'one', notes: 'old' } as never);
+  await db.put('outbox', { entityId: 'one', operationId: 'original' } as never);
+  await clearAllData();
+  await db.put('entries', { id: 'one', notes: 'latest' } as never);
+  expect(await restoreWipeBackup()).toBe(0);
+  expect((await db.get('entries', 'one'))?.notes).toBe('latest');
+  expect(await db.count('outbox')).toBe(0);
+});

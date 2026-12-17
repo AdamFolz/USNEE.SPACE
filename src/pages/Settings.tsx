@@ -222,14 +222,14 @@ export default function Settings() {
       const restored = await restoreWipeBackup();
       setWipeBackupAt(null);
       setWipeBackupRefreshKey((k) => k + 1);
-      window.alert(restored > 0 ? `Восстановлено записей: ${restored}` : 'Копия пуста — восстанавливать нечего.');
+      window.alert(restored > 0 ? `Восстановлено записей: ${restored}` : 'Нет новых данных для восстановления.');
       if (restored > 0 && !settings.pinHash) {
         // PIN-хэш не входит в дамп (это не утечка через экспорт/копию) — после вайпа блокировки нет.
         window.alert('Блокировка PIN снята (хэш PIN не переносится копией) — задай PIN заново в Настройках, если нужна защита.');
       }
       window.location.reload();
     } catch {
-      window.alert('Не получилось восстановить: версия копии не совпадает с текущим форматом.');
+      window.alert('Не удалось восстановить данные. Проверь свободное место и версию приложения.');
     }
   };
 
@@ -580,7 +580,7 @@ export default function Settings() {
           {wipeBackupAt && (
             <div className="space-y-2 rounded-lg bg-usnee-surface2 p-3">
               <p className="text-xs text-usnee-text2">
-                Данные стёрты. Копия для отката сохранена в приложении до следующего удаления. Она занимает место и видна
+                Копия от {new Date(wipeBackupAt).toLocaleString('ru-RU')} сохранена в приложении. Восстановление добавит только недостающие данные. Копия видна
                 только на этом устройстве.
               </p>
               <div className="flex gap-2">

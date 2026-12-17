@@ -515,22 +515,36 @@ export async function getWipeBackupInfo(): Promise<{ wipedAt: number } | null> {
 /** Восстановление после неудачного вайпа: кладёт содержимое дампа обратно. Дамп не удаляет. */
 export async function restoreWipeBackup(): Promise<number> {
   const database = await getDB();
-  const backup = await database.get('wipeBackups', 'latest');
-  if (!backup) return 0;
-  if (backup.backupVersion !== WIPE_BACKUP_VERSION) throw new Error('W BACKUP_VERSION_MISMATCH');
-  const storeNames = Object.keys(backup.payload.stores) as (Exclude<StoreName, 'wipeBackups'>)[];
-  const writable = storeNames.filter((name) => USER_DATA_STORES.includes(name));
-  if (!writable.length) return 0;
-  const tx = database.transaction(writable, 'readwrite');
-  let restored = 0;
-  for (const name of writable) {
-    for (const row of backup.payload.stores[name]) {
-      await tx.objectStore(name).put(row as never);
-      restored++;
+  const tx = database.transaction(ALL_STORES, 'readwrite');
+  try {
+    const backup = await tx.objectStore('wipeBackups').get('latest');
+    if (!backup) { await tx.done; return 0; }
+    if (backup.backupVersion !== WIPE_BACKUP_VERSION) throw new Error('WIPE_BACKUP_VERSION_MISMATCH');
+    const protectedIds = new Set([
+      ...await tx.objectStore('entries').getAllKeys(),
+      ...await tx.objectStore('entrySync').getAllKeys(),
+      ...(await tx.objectStore('outbox').getAll()).map(op => op.entityId)
+    ]);
+    let restored = 0;
+    for (const name of USER_DATA_STORES) {
+      const store = tx.objectStore(name);
+      for (const row of backup.payload.stores[name] ?? []) {
+        const data = row as Record<string, string>;
+        if (name === 'entries' && protectedIds.has(data.id)) continue;
+        if ((name === 'entrySync' || name === 'outbox') && protectedIds.has(data.entityId)) continue;
+        const key = data[String(store.keyPath)];
+        if (await store.getKey(key) !== undefined) continue;
+        await store.add(row as never);
+        restored++;
+      }
     }
+    await tx.done;
+    return restored;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already aborted */ }
+    await tx.done.catch(() => undefined);
+    throw error;
   }
-  await tx.done;
-  return restored;
 }
 
 export async function resetUserData(options?: { forceWithoutBackup?: boolean }): Promise<void> {
