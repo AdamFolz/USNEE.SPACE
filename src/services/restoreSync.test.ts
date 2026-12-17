@@ -90,6 +90,23 @@ describe('restoreFromServer — мерж-дополнение (ADR 0004)', () =>
     expect((await getEntryById('s1'))?.timestamp).toBe(Date.parse('2026-11-30T10:00:00.000Z'));
   });
 
+  it('siteId восстанавливается только для известной точки, injectionSite сохраняется', async () => {
+    const database = await getDB();
+    await database.put('injectionSites', { id: 's-known', zoneId: 'upper-arms', label: 'плечо', createdAt: 1, updatedAt: 1 });
+    stubFetch({
+      entries: [
+        serverRecord('k1', { payload: { ...serverRecord('k1').payload, siteId: 's-known', injectionSite: 'плечо' } }),
+        serverRecord('k2', { payload: { ...serverRecord('k2').payload, siteId: 's-missing' } })
+      ]
+    });
+    expect((await restoreFromServer({ config })).restored).toBe(2);
+    expect((await getEntryById('k1'))?.siteId).toBe('s-known');
+    expect((await getEntryById('k1'))?.injectionSite).toBe('плечо');
+    expect((await getEntryById('k1'))?.methodDetails).toEqual({ site: 'плечо' });
+    // Висячая ссылка на неизвестную точку не восстанавливается.
+    expect((await getEntryById('k2'))?.siteId).toBeUndefined();
+  });
+
   it('не перезаписывает существующую локальную запись', async () => {
     await (await getDB()).put('entries', localEntry);
     stubFetch({ entries: [serverRecord('e1')] });

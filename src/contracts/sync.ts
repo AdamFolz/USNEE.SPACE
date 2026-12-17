@@ -69,6 +69,10 @@ export interface CreateEntryPayload {
   batchId?: EntityId;
   batchMovementOperationId?: OperationId;
   notes?: string;
+  /** Точка из справочника мест; на другом устройстве может отсутствовать. */
+  siteId?: EntityId;
+  /** Текстовая подпись места инъекции для показа без справочника. */
+  injectionSite?: string;
 }
 
 export type CreateEntryOperation = OutboxOperation<CreateEntryPayload> & {

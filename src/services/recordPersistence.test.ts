@@ -14,9 +14,12 @@ describe('record command builder', () => {
   it('copies optional injectionSite from method details', () => {
     const command = prepareRecordCommand({
       substanceId: 'meph', methodId: 'inject', amountInput: '1', amountUnit: 'мл',
-      occurredAt: 1000, alone: true, methodDetails: { site: 'Вена локтя' }
+      occurredAt: 1000, alone: true, methodDetails: { site: 'Вена локтя' }, siteId: 's1'
     }, null, { entryId: 'e1', operationId: 'o1' });
     expect(command.entry.injectionSite).toBe('Вена локтя');
+    // Payload операции обязан нести место инъекции: иначе restore на другом устройстве его теряет.
+    expect(command.operation.payload.injectionSite).toBe('Вена локтя');
+    expect(command.operation.payload.siteId).toBe('s1');
   });
   it('creates no movement without batch', () => { const command = prepareRecordCommand({ substanceId: 'meph', methodId: 'oral', amountInput: '10', amountUnit: 'мг', occurredAt: Date.now(), alone: false }, null, { entryId: 'e1', operationId: 'o1' }); expect(command.movement).toBeUndefined(); expect(command.operation.payload.batchId).toBeUndefined(); });
   it('rejects a batch consume when mass cannot be calculated', () => {

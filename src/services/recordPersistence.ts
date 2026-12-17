@@ -53,7 +53,10 @@ export function prepareRecordCommand(draft: QuickRecordDraft, batch?: Batch | nu
       entryId, substanceId: entry.substanceId, substanceName: entry.substanceName, methodId: entry.methodId,
       amount: { value: entry.dose, unit: entry.doseUnit, calculatedMassMg: amount.calculatedMassMg },
       occurredAt: new Date(entry.timestamp).toISOString(), alone: entry.alone, batchId: batch?.id,
-      batchMovementOperationId: movement ? operationId : undefined, notes: entry.notes
+      batchMovementOperationId: movement ? operationId : undefined, notes: entry.notes,
+      // Место инъекции: без этих полей восстановление на другом устройстве теряло выбор точки.
+      ...(entry.siteId ? { siteId: entry.siteId } : {}),
+      ...(entry.injectionSite ? { injectionSite: entry.injectionSite } : {})
     },
     createdAt: isoNow, attempts: 0
   };
