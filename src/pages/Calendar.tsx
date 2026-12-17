@@ -17,9 +17,11 @@ import {
   Clock,
   Pill,
   HeartPulse,
-  Zap
+  Zap,
+  MapPin
 } from 'lucide-react';
-import { getEntriesBetween } from '../utils/db';
+import { getEntriesBetween, getInjectionSites } from '../utils/db';
+import { siteZoneLabel } from '../domain/injectionSites';
 import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
 import { SUBSTANCES } from '../constants/substances';
 import { METHODS } from '../constants/methods';
@@ -42,6 +44,7 @@ function getDayStart(ts: number): number {
 function Calendar() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [entries, setEntries] = useState<ConsumptionEntry[]>([]);
+  const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
@@ -54,6 +57,13 @@ function Calendar() {
     try {
       const data = await getEntriesBetween(start, end);
       setEntries(data);
+      // Справочник точек: без него запись показывается без подписи места, но не пропадает.
+      try {
+        const sites = await getInjectionSites();
+        setSiteNames(Object.fromEntries(sites.map((site) => [site.id, site.label || siteZoneLabel(site.zoneId)])));
+      } catch {
+        setSiteNames({});
+      }
     } catch {
       setEntries([]);
       setLoadError(true);
@@ -339,6 +349,12 @@ function Calendar() {
                       <span className="text-xs text-usnee-text2">
                         {getMethodName(entry.methodId, entry.methodName)}
                       </span>
+                      {entry.siteId && siteNames[entry.siteId] && (
+                        <span className="flex items-center gap-1 rounded-md bg-usnee-surface2 px-2 py-0.5 text-xs text-usnee-text2">
+                          <MapPin className="h-3 w-3" />
+                          {siteNames[entry.siteId]}
+                        </span>
+                      )}
                     </div>
 
                     <div className="mt-2 flex flex-wrap items-center gap-2">

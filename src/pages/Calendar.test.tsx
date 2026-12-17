@@ -1,13 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { endOfMonth, startOfMonth } from 'date-fns';
-import { getEntriesBetween } from '../utils/db';
+import { getEntriesBetween, getInjectionSites } from '../utils/db';
 import type { ConsumptionEntry } from '../types';
 import { Calendar } from './Calendar';
 
-vi.mock('../utils/db', () => ({ getEntriesBetween: vi.fn() }));
+vi.mock('../utils/db', () => ({ getEntriesBetween: vi.fn(), getInjectionSites: vi.fn() }));
 
 const mockedBetween = vi.mocked(getEntriesBetween);
+const mockedSites = vi.mocked(getInjectionSites);
 
 const base = {
   substanceId: 'meph',
@@ -52,7 +53,8 @@ describe('Calendar', () => {
 
   it('marks a day that has an entry and opens day details', async () => {
     const ts = new Date(2026, 8, 15, 12).getTime();
-    mockedBetween.mockResolvedValue([{ ...base, id: 'e1', timestamp: ts } as ConsumptionEntry]);
+    mockedBetween.mockResolvedValue([{ ...base, id: 'e1', siteId: 's1', timestamp: ts } as ConsumptionEntry]);
+    mockedSites.mockResolvedValue([{ id: 's1', zoneId: 'upper-arms', label: 'левое плечо', createdAt: 1, updatedAt: 1 }]);
     const { container } = render(<Calendar />);
     await flush();
 
@@ -68,6 +70,8 @@ describe('Calendar', () => {
     expect(screen.getByText('15 сентября')).toBeInTheDocument();
     expect(screen.getByText('1 запись — лёгкий')).toBeInTheDocument();
     expect(screen.getByText('Мефедрон')).toBeInTheDocument();
+    // Место инъекции видно в дне так же, как в Журнале.
+    expect(screen.getByText('левое плечо')).toBeInTheDocument();
     expect(container).toBeDefined();
   });
 
