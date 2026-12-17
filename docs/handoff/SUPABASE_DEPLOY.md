@@ -33,8 +33,11 @@ supabase db push --remote                         # без --remote уйдёт �
 
 ## Функция (после фикса 195ad84)
 ```powershell
-supabase functions deploy sync-operations --project-ref ckikdzchiwrafribkpia
+supabase functions deploy sync-operations --remote=ckikdzchiwrafribkpia --no-verify-jwt --use-api
 ```
+- `--no-verify-jwt` обязателен: `verify_jwt=false` — инвариант (аутентификация внутри функции по initData,
+  AGENTS.md «Синк»). Без флага платформенный JWT-гейт вернётся и синк умрёт молча с 401.
+- `--use-api` собирает бандл на сервере без Docker (Docker на машине нет).
 
 ## Verify
 ```powershell
