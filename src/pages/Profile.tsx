@@ -508,13 +508,13 @@ export default function Profile() {
                   onClick={() => stopTimer(false)}
                   className="big-tap flex-1 rounded-lg bg-usnee-success py-3 text-sm font-semibold text-white transition-all active:scale-95"
                 >
-                  <Check className="mx-auto mb-1 h-4 w-4" /> Я сдержался
+                  <Check className="mx-auto mb-1 h-4 w-4" /> Остановить
                 </button>
                 <button
                   onClick={() => stopTimer(true)}
                   className="big-tap flex-1 rounded-lg bg-usnee-brand py-3 text-sm font-semibold text-white transition-all active:scale-95"
                 >
-                  <X className="mx-auto mb-1 h-4 w-4" /> Сорвался
+                  <X className="mx-auto mb-1 h-4 w-4" /> Записать
                 </button>
               </div>
             </div>
@@ -552,7 +552,7 @@ export default function Profile() {
       {/* Планирование дней без */}
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
-          <Calendar className="h-4 w-4" /> Планирование дней без
+          <Calendar className="h-4 w-4" /> Дни без записей
         </h2>
         <div className="rounded-lg bg-usnee-surface p-4">
           <div className="grid grid-cols-7 gap-1">
@@ -574,7 +574,7 @@ export default function Profile() {
             })}
           </div>
           <p className="mt-2 text-xs text-usnee-text2">
-            Нажми на день, чтобы отметить его «чистым». Толерантность упадёт, но осторожнее — твоя толерантность к трезвости тоже может быть низкой.
+            Нажми на день, чтобы отметить его без записей. Толерантность снижается постепенно: после перерыва прежняя доза может оказаться сильнее.
           </p>
         </div>
       </section>

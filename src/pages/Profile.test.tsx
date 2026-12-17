@@ -101,8 +101,8 @@ describe('Profile', () => {
       type: 'break'
     }));
     expect(screen.getByText('02:00:00')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Я сдержался' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Сорвался' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Остановить' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Записать' })).toBeInTheDocument();
   });
 
   it('records a mood with the selected intensity', async () => {
@@ -120,7 +120,7 @@ describe('Profile', () => {
 
   it('persists a clean-day mark to localStorage', async () => {
     renderProfile();
-    const section = screen.getByText('Планирование дней без').closest('section');
+    const section = screen.getByText('Дни без записей').closest('section');
     expect(section).not.toBeNull();
     const days = within(section as HTMLElement).getAllByRole('button');
     expect(days).toHaveLength(7);
