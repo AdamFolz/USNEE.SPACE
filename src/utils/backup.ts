@@ -5,7 +5,6 @@
  * обязан читаться этим кодом всегда, v2 отличается только составом сторов.
  */
 import type { ConsumptionEntry, LocalAccount, AccountSnapshot } from '../types';
-import type { SyncState } from '../contracts/sync';
 import { USER_DATA_STORES, getDB, isConsumptionEntry } from './db';
 import { SUBSTANCES } from '../constants/substances';
 import { METHODS } from '../constants/methods';
@@ -306,107 +305,62 @@ export async function runBackupImport(file: ExportFile): Promise<ImportReport> {
     entryPlans.set(operationId, { entry, operationId });
   }
 
-  const entrySyncStore = database.transaction(['entrySync'], 'readonly');
-  let existingSameOp = 0;
-  const existingStates = new Map<string, string>();
-  for (const { entry } of entryPlans.values()) {
-    const syncRow = await entrySyncStore.objectStore('entrySync').get(entry.id);
-    if (syncRow) {
-      existingStates.set(entry.id, (syncRow as { state?: string }).state ?? '');
-      existingSameOp++;
-    }
-  }
-  await entrySyncStore.done;
-
-  let entriesApplied = 0;
-  if (entryPlans.size > 0) {
-    // Одна транзакция: чтение entrySync и запись entries+entrySync атомарны.
-    const tx = database.transaction(['entries', 'entrySync', 'outbox'], 'readwrite');
-    const entriesOs = tx.objectStore('entries');
-    const syncOs = tx.objectStore('entrySync');
-    const outboxOs = tx.objectStore('outbox');
+  const tx = database.transaction([...USER_DATA_STORES], 'readwrite');
+  const imported = new Set<string>();
+  try {
+    const entries = tx.objectStore('entries');
+    const sync = tx.objectStore('entrySync');
     for (const { entry, operationId } of entryPlans.values()) {
-      const existing = await syncOs.get(entry.id);
-      const currentState = (existing as { state?: string } | undefined)?.state;
-      await entriesOs.put(entry);
-      // Никогда не понижаем synced → local-only.
-      const nextState: SyncState =
-        currentState === 'synced' || currentState === 'pending' || currentState === 'syncing'
-          ? currentState
-          : 'local-only';
-      await syncOs.put({
-        ...(existing as object),
-        entityId: entry.id,
-        operationId,
-        createOperationId: (existing as { createOperationId?: string } | undefined)?.createOperationId ?? operationId,
-        state: nextState,
-        revision: Number((existing as { revision?: number } | undefined)?.revision ?? 0),
-        errorCode: undefined
-      });
-      entriesApplied++;
-      void outboxOs;
+      if (!entry.id) { entriesSkipped++; continue; }
+      if (await entries.getKey(entry.id) !== undefined || await sync.getKey(entry.id) !== undefined
+        || await tx.objectStore('outbox').index('by-entity-id').getKey(entry.id) !== undefined) continue;
+      await entries.add(entry);
+      await sync.add({ entityId: entry.id, operationId, createOperationId: operationId, state: 'local-only', revision: 0 });
+      imported.add(entry.id);
+    }
+    const accepted = [...entryPlans.values()].filter(plan => plan.entry.id).length;
+    const duplicates = accepted - imported.size;
+    report.perStore.entries = { accepted, skipped: entriesSkipped, duplicates };
+    report.accepted += accepted;
+    report.skipped += entriesSkipped;
+    report.duplicates += duplicates;
+    report.applied += imported.size;
+    for (const name of USER_DATA_STORES) {
+      if (name === 'entries' || name === 'entrySync' || name === 'outbox') continue;
+      const rows = name === 'accounts' || name === 'accountSnapshots' ? file[name] : file.entriesByStore?.[name];
+      if (!Array.isArray(rows)) continue;
+      const plan = planGenericStore(name, rows, problems);
+      const store = tx.objectStore(name);
+      let existing = 0;
+      for (const { id, record } of plan.records) {
+        if (await store.getKey(id) !== undefined) { existing++; continue; }
+        await store.add(record as never);
+      }
+      report.perStore[name] = { accepted: plan.records.length, skipped: plan.skipped, duplicates: existing };
+      report.accepted += plan.records.length;
+      report.skipped += plan.skipped;
+      report.duplicates += existing;
+      report.applied += plan.records.length - existing;
     }
     await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already aborted */ }
+    await tx.done.catch(() => undefined);
+    throw error;
   }
 
-  report.perStore['entries'] = {
-    accepted: entryPlans.size,
-    skipped: entriesSkipped,
-    duplicates: existingSameOp
-  };
-  report.accepted += entryPlans.size;
-  report.skipped += entriesSkipped;
-  report.duplicates += existingSameOp;
-  report.applied += entriesApplied;
-
-  // --- прочие сторы: id-keyed put, дубли по id не размножаются ---
-  const genericStores: Array<[string, unknown[] | undefined]> = [
-    ['batches', file.entriesByStore?.batches],
-    ['sleep', file.entriesByStore?.sleep],
-    ['mood', file.entriesByStore?.mood],
-    ['food', file.entriesByStore?.food],
-    ['water', file.entriesByStore?.water],
-    ['nors', file.entriesByStore?.nors],
-    ['outbox', file.entriesByStore?.outbox],
-    ['batchMovements', file.entriesByStore?.batchMovements],
-    // Читатель injectionSites добавлен в v2 аддитивно: файлы без ключа импортируются как раньше.
-    ['injectionSites', file.entriesByStore?.injectionSites]
-  ];
-  for (const [store, rows] of genericStores) {
-    if (!rows || !Array.isArray(rows)) continue;
-    const plan = planGenericStore(store, rows, problems);
-    if (plan.records.length === 0) {
-      report.perStore[store] = { accepted: 0, skipped: plan.skipped, duplicates: 0 };
-      continue;
+  const days = sanitizeCleanDays(Array.isArray(file.cleanDays) ? file.cleanDays : []);
+  if (days.length) {
+    const before = readCleanDays().length;
+    const after = mergeCleanDays(days);
+    if (after) {
+      report.accepted += days.length;
+      report.applied += Math.max(0, after - before);
+    } else {
+      report.skipped += days.length;
+      problems.push('Не удалось сохранить дни без записей');
     }
-    const tx = database.transaction([store as never], 'readwrite');
-    for (const { record } of plan.records) {
-      await tx.objectStore(store as never).put(record as never);
-    }
-    await tx.done;
-    report.perStore[store] = { accepted: plan.records.length, skipped: plan.skipped, duplicates: 0 };
-    report.accepted += plan.records.length;
-    report.skipped += plan.skipped;
-    report.applied += plan.records.length;
   }
-
-  // --- accounts / snapshots ---
-  const plansA = planGenericStore('accounts', Array.isArray(file.accounts) ? file.accounts : [], problems);
-  const plansS = planGenericStore('accountSnapshots', Array.isArray(file.accountSnapshots) ? file.accountSnapshots : [], problems);
-  if (plansA.records.length > 0 || plansS.records.length > 0) {
-    const tx = database.transaction(['accounts', 'accountSnapshots'], 'readwrite');
-    for (const { record } of plansA.records) await tx.objectStore('accounts').put(record as never);
-    for (const { record } of plansS.records) await tx.objectStore('accountSnapshots').put(record as never);
-    await tx.done;
-  }
-  report.perStore['accounts'] = { accepted: plansA.records.length, skipped: plansA.skipped, duplicates: 0 };
-  report.perStore['accountSnapshots'] = { accepted: plansS.records.length, skipped: plansS.skipped, duplicates: 0 };
-  report.accepted += plansA.records.length + plansS.records.length;
-  report.skipped += plansA.skipped + plansS.skipped;
-  report.applied += plansA.records.length + plansS.records.length;
-
-  // Дни без записей: объединение с локальными, не перезапись (импорт — мерж-дополнение).
-  mergeCleanDays(Array.isArray(file.cleanDays) ? file.cleanDays : []);
 
   trackEvent('backup_import_done', { accepted: report.accepted, skipped: report.skipped });
   return report;
@@ -415,10 +369,10 @@ export async function runBackupImport(file: ExportFile): Promise<ImportReport> {
 export function formatImportReport(report: ImportReport): string {
   const parts = [
     `Принято: ${report.accepted}`,
-    `Прописано: ${report.applied}`,
+    `Добавлено: ${report.applied}`,
     `Пропущено: ${report.skipped}`
   ];
-  if (report.duplicates > 0) parts.push(`Уже было (перезаписано без дублей): ${report.duplicates}`);
+  if (report.duplicates > 0) parts.push(`Сохранены текущие данные: ${report.duplicates}`);
   const tail = report.problems.slice(0, 5).join('; ');
   if (tail) parts.push(`Детали: ${tail}${report.problems.length > 5 ? '…' : ''}`);
   return parts.join('. ');
