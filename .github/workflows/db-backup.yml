@@ -64,6 +64,13 @@ jobs:
           mkdir -p out
           stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           echo "stamp=$stamp" >> "$GITHUB_ENV"
+          # Shared pooler (Supavisor) маршрутизирует по tenant в имени пользователя: postgres.<project-ref>.
+          # Если в секрете прямой вид пользователя postgres, добавляем суффикс проекта (значение не печатаем).
+          case "$POSTGRES_URL" in
+            postgresql://postgres:*@*pooler.supabase.com:*)
+              POSTGRES_URL="postgresql://postgres.ckikdzchiwrafribkpia:${POSTGRES_URL#postgresql://postgres:}"
+              echo "POSTGRES_URL: user rewritten to postgres.<project-ref> for shared pooler" ;;
+          esac
           # Без --single-transaction: pg_dump 18 (postgresql-client на ubuntu-latest) удалил
           # эту опцию (commit a3e8dc1, «Simplify options in pg_dump and pg_restore»).
           # Документация 18: «It makes consistent exports even if the database is being
