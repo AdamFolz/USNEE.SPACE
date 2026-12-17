@@ -34,16 +34,16 @@ main = `195ad84` (17.12.2026). Карта работ — `docs/handoff/plan.md`,
 
 ## Бэкап
 
-- GitHub Secrets: `BACKUP_KEY` есть; `POSTGRES_URL` = placeholder.
-- Все прогоны `db-backup.yml` падают на шаге Dump (последние 16.12, 15.12, dispatch 14.12):
-  артефактов нет, restore не проверен. Подробности в `DECISIONS.md` «Секреты бэкапа».
+- Прогон #49967029154 (17.12.2026) зелёный целиком: dump → verify → encrypt → upload → decrypt round-trip →
+  restore в эфемерный postgres 17 (таблицы public и RLS восстановлены). Cron `30 3 * * *`, артефакты 30 дней.
+- `POSTGRES_URL` и `BACKUP_KEY` установлены; TLS проверяется по `supabase/prod-ca-2021.crt`.
+- Пароль БД пересоздан 17.12 (владелец разрешил): новый URL в
+  `C:\Users\Jonson\usnee-db-connection-DELETE-AFTER-SAVING.txt` — сохранить в менеджер паролей и удалить файл.
+- Подробности в `DECISIONS.md` «Секреты бэкапа».
 
 ## Блокеры — нужны действия владельца
 
-1. POSTGRES_URL: реальный connection string → `gh secret set POSTGRES_URL` (`docs/handoff/POSTGRES_URL_SETUP.md`).
-2. Согласование baseline миграций: `migration repair --status applied 0001 --remote`, затем 0002.
-3. Согласование повторного деплоя функции с фиксом `195ad84`.
-4. Restore-тест в изолированной среде — только после п.1 и с согласием на среду (второй project не создаём без разрешения).
-5. UI на реальном телефоне в Telegram WebView не проверялся.
-6. BotFather `/setdomain usnee.space` и регистрация команд из `server/bot-commands.mjs`
+1. Согласование baseline миграций: `migration repair --status applied 0001 --remote`, затем 0002.
+2. Restore в приложении (UX «Восстановить с сервера») и TTL initData проверяются на телефоне.
+3. BotFather `/setdomain usnee.space` и регистрация команд из `server/bot-commands.mjs`
    (нужен TELEGRAM_BOT_TOKEN и web.telegram.org).

@@ -68,12 +68,13 @@
 - Текущее состояние: `https://usnee.space/` 200, `/landing/` 200, `/privacy/` 200, `/terms/` 200, CSP в meta, HTTPS не enforced (GitHub Pages limitation).
 
 ### Секреты бэкапа
-- Статус: ОТКРЫТ, частично настроено (14.12.2026), проверено 17.12.2026.
-- Факт: `BACKUP_KEY` установлен (14.12). `POSTGRES_URL` установлен как placeholder — реального connection string нет.
-- Доказательство: все прогоны `db-backup.yml` падают на шаге «Dump» (последние: 16.12 #49823137179, 15.12 #49675588945, dispatch 14.12 #49250403199). Шаг «Guard secrets» проходит, артефактов нет ни одного.
-- Следствие: dump → verify → encrypt → upload → decrypt-trip → restore НЕ выполнены ни разу; восстановление НЕ проверено.
-- Нужно от владельца: реальный `POSTGRES_URL` (Settings → Database → Connection string) через `gh secret set POSTGRES_URL --repo AdamFolz/USNEE.SPACE`; инструкция `docs/handoff/POSTGRES_URL_SETUP.md`.
-- Целевой cron `30 3 * * *`, артефакты 30 дней — как настроено в workflow.
+- Статус: ЗАКРЫТ (проверено 17.12.2026).
+- `POSTGRES_URL` (Session pooler, tenant-пользователь) и `BACKUP_KEY` установлены; прогон #49967029154 полностью зелёный:
+  dump → verify readable → encrypt → upload artifact → decrypt round-trip → **restore в эфемерный postgres 17** (public-схема, таблицы и RLS на месте).
+- TLS: pooler подписан частным CA Supabase; корневой сертификат `supabase/prod-ca-2021.crt` (публичный, sha256 70072358…f3b7) в репозитории, workflow работает с verify-full.
+- Пароль БД пересоздан 17.12.2026 через Dashboard (владелец разрешил). Актуальный URL:
+  `C:\Users\Jonson\usnee-db-connection-DELETE-AFTER-SAVING.txt` — перенести в менеджер паролей и удалить файл.
+- Осталось: восстановление с сервера в самом приложении (UX) проверяется на телефоне.
 
 ### Тон ачивок и ранга
 - Статус: ЗАКРЫТ (исправлено 14.12.2026).

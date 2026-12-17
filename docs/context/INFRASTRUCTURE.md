@@ -24,7 +24,7 @@
 - Бот: aiogram 3.4, long-polling (webhook при 1000+ пользователей).
 - Прокси: Nginx + certbot, домены `<старый домен>` и `<старый api-домен>` *(устарело: NXDOMAIN; актуальный домен — usnee.space)*.
 - Контейнеры: docker-compose, отдельные непривилегированные пользователи, healthcheck.
-- Бэкап: **GitHub Actions `db-backup.yml`** (cron `30 3 * * *`, 03:30 UTC ежедневно), `pg_dump --format=custom` (без `--single-transaction`: удалён в pg_dump 18), шифрование AES-256-CBC + PBKDF2 200k, артефакты в GitHub (retention 30 дней), round-trip проверка в каждом прогоне. Статус 17.12.2026: `POSTGRES_URL` не подтверждён, успешных прогонов нет, восстановление НЕ проверено (см. `DECISIONS.md` «Секреты бэкапа»).
+- Бэкап: **GitHub Actions `db-backup.yml`** (cron `30 3 * * *`, 03:30 UTC ежедневно), `pg_dump --format=custom` (без `--single-transaction`: удалён в pg_dump 18), шифрование AES-256-CBC + PBKDF2 200k, артефакты в GitHub (retention 30 дней), round-trip и restore в эфемерный postgres проверяются в каждом прогоне. 17.12.2026: прогон #49967029154 зелёный, восстановление подтверждено.
 - Наблюдение: health-check каждые 5 минут, алерты в Telegram, logrotate.
 
 ## Минимальные требования (production)

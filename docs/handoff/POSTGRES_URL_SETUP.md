@@ -1,31 +1,23 @@
-# POSTGRES_URL Setup — Manual Step Required
+# POSTGRES_URL Setup
 
-## Status
-- ✅ `BACKUP_KEY` configured (generated securely, 32 chars)
-- ⏸️ `POSTGRES_URL` placeholder set, needs real value from Supabase Dashboard
-- Проверено 17.12.2026: все прогоны `db-backup.yml` падают на шаге Dump; успешных прогонов не было.
+## Status (17.12.2026)
+- ✅ `BACKUP_KEY` configured.
+- ✅ `POSTGRES_URL` configured (Session pooler, tenant-пользователь); пароль БД пересоздан через Dashboard.
+- ✅ Прогон `#49967029154` зелёный целиком: dump → verify → encrypt → upload → decrypt round-trip →
+  restore в эфемерный postgres 17.
+- ✅ TLS проверяется по корневому CA Supabase (`supabase/prod-ca-2021.crt`).
 
-## Action Required (Owner)
-1. Open **Supabase Dashboard**: https://supabase.com/dashboard/project/ckikdzchiwrafribkpia/settings/database
-2. Under **Connection string**, select **Session mode** (host `aws-1-eu-central-1.pooler.supabase.com:5432` — он же у подключения, которым работает CLI)
-3. Copy the full `postgresql://...` string (с паролем БД)
-4. Run:
-   ```powershell
-   $gh = "C:\Program Files\GitHub CLI\gh.exe"
-   # Paste the connection string when prompted:
-   & $gh secret set POSTGRES_URL --repo AdamFolz/USNEE.SPACE
-   ```
-5. Verify: `& $gh run list --workflow=db-backup.yml --limit 1`
+## Где лежит актуальный URL
+`C:\Users\Jonson\usnee-db-connection-DELETE-AFTER-SAVING.txt` — перенести в менеджер паролей и удалить файл.
 
-## Verification
-Once set, the next scheduled run (`30 3 * * *` daily at 03:30 UTC) or manual trigger will:
-- ✅ Pass Guard secrets
-- ✅ Run `pg_dump --format=custom`
-- ✅ Encrypt with `BACKUP_KEY`
-- ✅ Upload artifact (retention 30 days)
-- ✅ Round-trip decrypt check
+## Проверка
+```powershell
+$gh = "C:\Program Files\GitHub CLI\gh.exe"
+& $gh run list --workflow=db-backup.yml --repo AdamFolz/USNEE.SPACE --limit 1
+```
 
-## Current State (17.12.2026)
-- Последние прогоны (16.12 #49823137179, 15.12 #49675588945, dispatch 14.12 #49250403199):
-  Guard ✅, Dump ❌ (placeholder URL), артефактов нет.
-- Workflow ready, waiting for real `POSTGRES_URL`
+## История (до 17.12.2026)
+- Все прогоны падали на шаге Dump: placeholder URL, затем pg_dump 18 без `--single-transaction`,
+  затем `POSTGRES_URL` не передавался в env шага, затем TLS (частный CA Supabase) и tenant-суффикс.
+  Каждый дефект исправлен отдельным коммитом в `.github/workflows/db-backup.yml`.
+
