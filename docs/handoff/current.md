@@ -23,15 +23,14 @@ main = `195ad84` (17.12.2026). Карта работ — `docs/handoff/plan.md`,
 
 ## Edge Function sync-operations
 
-- Задеплоена 17.12.2026 (ACTIVE, version 5); исходник в проде = HEAD index.ts
-  (сверено `supabase functions download` и Code tab).
-- ДЕФЕКТ: GET-маршруты данных в проде не достижимы. `GET /api/sync/{entries,batches,batch-movements,profiles}`
-  → широкий пинг `{"status":"ok","operations":5}` вместо 401/данных; `POST /xx` доходит до
-  /operations-обработчика (значит `sync-operations` в pathname есть). Следствие:
-  «Восстановить с сервера» получает пустоту.
-- Локальный фикс `195ad84`: `routeOf` режет путь по последнему сегменту `sync-operations`,
-  а не по `/functions/v1`. Smoke покрывает префиксы `/sync-operations` и удвоенный.
-- Нужен повторный деплой функции (production-изменение, ждёт согласования).
+- Задеплоена повторно 17.12.2026 после фикса маршрутов (version 6, ACTIVE, `verify_jwt=false`).
+  Исходник в проде = HEAD `195ad84` (сверено `supabase functions download`, diff только BOM).
+- Проверено живыми пробами после деплоя:
+  - `GET /api/sync/{entries,batches,batch-movements,profiles}` без initData → **401 `MISSING_INIT_DATA`** (раньше был пинг);
+  - `GET /api/sync/typo` → широкий пинг `{"status":"ok","operations":5}` (keepalive сохранён);
+  - `POST /xx` → **404 `NOT_FOUND`** (раньше доходил до /operations);
+  - `POST /api/sync/operations` без initData → 401 ack `MISSING_INIT_DATA`; с мусорным initData → 401 ack `BAD_SIGNATURE`.
+- Осталось: живой initData с телефона; restore E2E после 0002.
 
 ## Бэкап
 

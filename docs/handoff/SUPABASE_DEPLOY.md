@@ -7,9 +7,8 @@
   (`-p` или запрос CLI). В чат его не присылать.
 
 ## Status (17.12.2026, проверено read-only)
-- ✅ Edge Function `sync-operations` задеплоена 17.12.2026 (ACTIVE, version 5); исходник в проде = HEAD `index.ts`.
-- 🔴 GET-маршруты данных в проде не достижимы (`GET /api/sync/entries` → пинг `{"status":"ok","operations":5}`).
-  Причина локализована в разборе пути; фикс `195ad84` ждёт повторного деплоя (согласование владельца).
+- ✅ Edge Function `sync-operations` задеплоена повторно после фикса маршрутов (version 6, ACTIVE, `verify_jwt=false`);
+  GET-маршруты данных отвечают 401 вместо пинга (проверено пробами).
 - ⏸️ `0002_init_data_replay.sql` НЕ применена: `public.init_data_hashes` отсутствует.
 - ⏸️ История миграций пуста: схемы `supabase_migrations` нет; `supabase migration list --remote` → remote пусто.
 
