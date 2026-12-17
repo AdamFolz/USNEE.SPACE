@@ -68,6 +68,19 @@ describe('BulkAdd', () => {
     expect(screen.getByText('Строка 2')).toBeInTheDocument();
   });
 
+  it('copies substance, method and unit from the previous row', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(screen.getAllByRole('combobox')[0], 'meph');
+    await user.selectOptions(screen.getAllByRole('combobox')[1], 'inject');
+    await user.click(screen.getByRole('button', { name: /Ещё строка/i }));
+    const combos = screen.getAllByRole('combobox') as HTMLSelectElement[];
+    // На строку 3 селекта: вещество, способ, единица. Строка 2 начинается с индекса 3.
+    expect(combos[3].value).toBe('meph');
+    expect(combos[4].value).toBe('inject');
+    expect(combos[5].value).toBe('мг');
+  });
+
   it('saves every filled row and opens the journal', async () => {
     const user = userEvent.setup();
     renderPage();

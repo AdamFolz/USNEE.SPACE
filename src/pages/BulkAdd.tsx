@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Save, Trash2 } from 'lucide-react';
 import { Button, Surface, TopBar } from '../components/ui';
@@ -47,7 +47,6 @@ export default function BulkAdd() {
   const [savedCount, setSavedCount] = useState(0);
   const [problems, setProblems] = useState<string[]>([]);
 
-  const nextKey = useMemo(() => rows.reduce((max, row) => Math.max(max, row.key), 0) + 1, [rows]);
   const totalValid = rows.filter((row) => rowErrors(row).length === 0).length;
 
   const update = (key: number, patch: Partial<BulkRow>) => {
@@ -56,10 +55,22 @@ export default function BulkAdd() {
   };
 
   const addRow = () => {
-    setRows((current) => [
-      ...current,
-      { key: nextKey, substanceId: '', methodId: '', amountInput: '', amountUnit: 'мг', occurredAt: now }
-    ]);
+    setRows((current) => {
+      const last = current[current.length - 1];
+      // Повторяем вещество, способ и единицу прошлой строки: чаще всего доза следующая
+      // вводится тем же способом, а заполнять всё заново долго.
+      return [
+        ...current,
+        {
+          key: current.reduce((max, row) => Math.max(max, row.key), 0) + 1,
+          substanceId: last?.substanceId ?? '',
+          methodId: last?.methodId ?? '',
+          amountInput: '',
+          amountUnit: last?.amountUnit ?? 'мг',
+          occurredAt: now
+        }
+      ];
+    });
   };
 
   const removeRow = (key: number) => {
