@@ -240,3 +240,14 @@ it('rolls back earlier writes if the final store fails', async () => {
   await expect(runBackupImport(file)).rejects.toThrow();
   expect(await getEntries()).toEqual([]);
 });
+
+it('retains a pending notes update whose payload has no entryId', async () => {
+  const { getDB } = await import('./db');
+  const entry = makeEntry(2);
+  const file = parseBackupImport({ entries: [entry], entriesByStore: { outbox: [{
+    operationId: 'update', entityId: entry.id, entityType: 'entry', kind: 'update',
+    createdAt: new Date().toISOString(), baseRevision: 1, payload: { notes: 'edited' }
+  }] } });
+  await runBackupImport(file);
+  expect((await (await getDB()).get('outbox', 'update'))?.blocked?.errorCode).toBe('IMPORT_REVIEW');
+});

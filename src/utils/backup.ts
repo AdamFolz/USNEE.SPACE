@@ -358,7 +358,9 @@ export async function runBackupImport(file: ExportFile): Promise<ImportReport> {
           || typeof op.createdAt !== 'string' || !Number.isFinite(Date.parse(op.createdAt))
           || !['create', 'update', 'delete', 'reverse'].includes(op.kind)
           || !Number.isSafeInteger(op.baseRevision) || op.baseRevision < 0
-          || !op.payload || (op.payload as { entryId?: string }).entryId !== op.entityId
+          || !op.payload || typeof op.payload !== 'object' || Array.isArray(op.payload)
+          || (('entryId' in op.payload || op.kind === 'create' || op.kind === 'reverse')
+            && (op.payload as { entryId?: string }).entryId !== op.entityId)
           || await outbox.getKey(op.operationId) !== undefined) continue;
         const blocked = { blockedAt: new Date().toISOString(), errorCode: 'IMPORT_REVIEW' };
         await outbox.add({ ...op, attempts: 0, nextAttemptAt: undefined, blocked });

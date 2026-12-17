@@ -173,12 +173,17 @@ export async function restoreFromServer(options: { config?: SyncTransportConfig 
   try {
     // Сбой add() прерывает транзакцию; этот же промис awaited ниже — холостой обработчик глушит unhandled rejection.
     tx.done.catch(() => undefined);
+    // Capture markers before adding any rows. Duplicate ids inside a server page
+    // must still trip add() and roll back the whole restore.
+    const protectedIds = new Set([
+      ...await tx.objectStore('entrySync').getAllKeys(),
+      ...(await tx.objectStore('outbox').getAll()).map(op => op.entityId)
+    ]);
     for (const batch of restoredBatches) await tx.objectStore('batches').add(batch);
     for (const movement of restoredMovements) await tx.objectStore('batchMovements').add(movement);
     for (const record of records) {
       if (record.deleted || known.has(record.entryId) || inflight.has(record.entryId)) { skipped++; continue; }
-      if (await tx.objectStore('entrySync').getKey(record.entryId) !== undefined ||
-          await tx.objectStore('outbox').index('by-entity-id').getKey(record.entryId) !== undefined) {
+      if (protectedIds.has(record.entryId)) {
         skipped++;
         continue;
       }
