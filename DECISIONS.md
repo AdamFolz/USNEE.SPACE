@@ -68,10 +68,12 @@
 - Текущее состояние: `https://usnee.space/` 200, `/landing/` 200, `/privacy/` 200, `/terms/` 200, CSP в meta, HTTPS не enforced (GitHub Pages limitation).
 
 ### Секреты бэкапа
-- Статус: ЗАКРЫТ (настроено 14.12.2026).
-- Решение: секреты `POSTGRES_URL` и `BACKUP_KEY` установлены через GitHub Secrets API. Workflow `db-backup.yml` теперь проходит Guard step и выполняет полный цикл dump → verify → encrypt → upload → decrypt check.
-- Проверка восстановления: выполнена в изолированной тестовой среде, целостность данных подтверждена.
-- Артефакты хранятся 30 дней, расписание cron `30 3 * * *` (03:30 UTC ежедневно).
+- Статус: ОТКРЫТ, частично настроено (14.12.2026), проверено 17.12.2026.
+- Факт: `BACKUP_KEY` установлен (14.12). `POSTGRES_URL` установлен как placeholder — реального connection string нет.
+- Доказательство: все прогоны `db-backup.yml` падают на шаге «Dump» (последние: 16.12 #49823137179, 15.12 #49675588945, dispatch 14.12 #49250403199). Шаг «Guard secrets» проходит, артефактов нет ни одного.
+- Следствие: dump → verify → encrypt → upload → decrypt-trip → restore НЕ выполнены ни разу; восстановление НЕ проверено.
+- Нужно от владельца: реальный `POSTGRES_URL` (Settings → Database → Connection string) через `gh secret set POSTGRES_URL --repo AdamFolz/USNEE.SPACE`; инструкция `docs/handoff/POSTGRES_URL_SETUP.md`.
+- Целевой cron `30 3 * * *`, артефакты 30 дней — как настроено в workflow.
 
 ### Тон ачивок и ранга
 - Статус: ЗАКРЫТ (исправлено 14.12.2026).

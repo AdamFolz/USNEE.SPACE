@@ -4,10 +4,14 @@
 - Supabase CLI installed: `npm install -g supabase` ✅
 - Access to Supabase Dashboard (logged in)
 
-## Status (14.12.2026)
-- ⏸️ Migration `0002_init_data_replay.sql` not applied (table `init_data_hashes` missing in production)
-- ⏸️ Edge Function `sync-operations/index.ts` from git not deployed (production still runs old `deployed.ts`)
-- 🔴 «Восстановить с сервера» on production returns empty `entries` → restore fails
+## Status (17.12.2026, проверено read-only)
+- ✅ Supabase CLI авторизован, проект слинкован (`supabase projects list`).
+- ✅ Edge Function `sync-operations` задеплоена 17.12 (ACTIVE, version 5); исходник в проде = HEAD `index.ts`.
+- 🔴 GET-маршруты данных в проде не достижимы (`GET /api/sync/entries` → пинг `{"status":"ok","operations":5}`).
+  Причина локализована в разборе пути; фикс `195ad84` ждёт повторного деплоя (согласование владельца).
+- ⏸️ Migration `0002_init_data_replay.sql` НЕ применена: `public.init_data_hashes` отсутствует.
+- ⏸️ Migration history пуста: схемы `supabase_migrations` нет; baseline 0001 через `migration repair` ждёт согласования.
+- 🔴 «Восстановить с сервера» на проде получает пустоту → restore не работает до п. выше.
 
 ## Required Actions
 
