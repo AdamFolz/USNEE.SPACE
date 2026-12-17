@@ -492,6 +492,18 @@ export default function Settings() {
             </p>
           </div>
 
+          <button
+            type="button"
+            onClick={() => navigate('/sites')}
+            className="flex w-full items-center justify-between gap-3 rounded-lg bg-usnee-surface2 p-3 text-left transition-colors hover:bg-usnee-surface"
+          >
+            <span>
+              <span className="block text-sm font-medium text-usnee-text">Карта мест инъекций</span>
+              <span className="mt-1 block text-xs text-usnee-text2">Точки по зонам: когда использовались и сколько раз.</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-usnee-text3" aria-hidden="true" />
+          </button>
+
           {/* Импорт данных */}
           <div className="space-y-2 border-t border-usnee-surface2 pt-3">
             <p className="text-caption uppercase text-usnee-text3">Данные</p>

@@ -20,6 +20,7 @@ import { Safety } from './pages/Safety';
 import { Settings } from './pages/Settings';
 import { Profile } from './pages/Profile';
 import { Partials } from './pages/Partials';
+import InjectionMap from './pages/InjectionMap';
 import Learn from './pages/Learn';
 import { initTelegramMiniApp, getTelegramStartParam, startParamToPath, subscribeTelegramViewport } from './integrations/telegram';
 import { setAnalyticsConsent, trackEvent } from './integrations/analytics';
@@ -140,6 +141,7 @@ function App() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/partials" element={<Partials />} />
+        <Route path="/sites" element={<InjectionMap />} />
         <Route path="/accounts" element={<Accounts />} />
       </Routes>
     </Layout>
