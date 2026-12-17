@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { EntrySyncRecord } from '../contracts';
 import type { Batch, ConsumptionEntry } from '../types';
-import { getBatches, getEntries, getEntrySyncRecords, getInjectionSite, updateEntryDetailsTransaction } from '../utils/db';
+import { getBatches, getEntries, getEntrySyncRecords, getInjectionSites, updateEntryDetailsTransaction } from '../utils/db';
 import { formatDateTime } from '../utils/date';
 import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
 import { reverseEntryById } from '../services/entryActions';
@@ -27,7 +27,7 @@ export function History() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<ConsumptionEntry | null>(null);
-  const [selectedSiteName, setSelectedSiteName] = useState('');
+  const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<ConsumptionEntry | null>(null);
   const [deleteEntry, setDeleteEntry] = useState<ConsumptionEntry | null>(null);
   const [editTime, setEditTime] = useState('');
@@ -39,11 +39,13 @@ export function History() {
     setLoading(true);
     setError('');
     try {
-      const [records, sync, batchList] = await Promise.all([getEntries(), getEntrySyncRecords(), getBatches()]);
+      const [records, sync, batchList, siteList] = await Promise.all([getEntries(), getEntrySyncRecords(), getBatches(), getInjectionSites()]);
       const sorted = [...records].sort((a, b) => b.timestamp - a.timestamp);
       setEntries(sorted);
       setBatches(batchList);
       setSyncById(Object.fromEntries(sync.map((item) => [item.entityId, item])));
+      // Справочник точек читаем один раз: подпись нужна и в строке списка, и в карточке.
+      setSiteNames(Object.fromEntries(siteList.map((site) => [site.id, site.label || siteZoneLabel(site.zoneId)])));
       return sorted;
     } catch {
       setError('Не удалось прочитать локальную историю');
@@ -62,20 +64,7 @@ export function History() {
     return () => window.removeEventListener('usnee:sync-changed', refresh);
   }, [load]);
 
-  // Место инъекции хранится ссылкой (entry.siteId) на справочник точек — резолвим для карточки.
-  useEffect(() => {
-    let cancelled = false;
-    if (!selected?.siteId) {
-      setSelectedSiteName('');
-      return;
-    }
-    void getInjectionSite(selected.siteId).then((site) => {
-      if (!cancelled) setSelectedSiteName(site ? site.label || siteZoneLabel(site.zoneId) : '');
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selected]);
+  // Место инъекции хранится ссылкой (entry.siteId) на справочник точек — подпись уже в siteNames.
 
   const openEdit = (entry: ConsumptionEntry) => {
     setEditing(entry);
@@ -190,6 +179,7 @@ export function History() {
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate text-caption tabular-nums text-usnee-text2">
                       {entry.dose} {entry.doseUnit} · {entry.methodName || entry.methodId}
+                      {entry.siteId && siteNames[entry.siteId] ? ` · ${siteNames[entry.siteId]}` : ''}
                     </span>
                     <StatusBadge tone={tone} className="min-h-6 shrink-0 px-2 text-[10px]">{label}</StatusBadge>
                   </span>
@@ -239,7 +229,7 @@ export function History() {
       <BottomSheet open={Boolean(selected)} onClose={() => setSelected(null)} title="Запись">
         {selected && (
           <div className="space-y-3">
-            <RecordSummary entry={selected} siteName={selectedSiteName} />
+            <RecordSummary entry={selected} siteName={selected.siteId ? siteNames[selected.siteId] : undefined} />
           </div>
         )}
       </BottomSheet>

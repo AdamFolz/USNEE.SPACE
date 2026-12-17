@@ -1,16 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getEntries, getEntrySyncRecords, getBatches, getInjectionSite, updateEntryDetailsTransaction } from '../utils/db';
+import { getEntries, getEntrySyncRecords, getBatches, getInjectionSites, updateEntryDetailsTransaction } from '../utils/db';
 import { reverseEntryById } from '../services/entryActions';
 import { History } from './History';
 
-vi.mock('../utils/db', () => ({ getEntries: vi.fn(), getEntrySyncRecords: vi.fn(), getBatches: vi.fn(), getInjectionSite: vi.fn(), updateEntryDetailsTransaction: vi.fn() }));
+vi.mock('../utils/db', () => ({ getEntries: vi.fn(), getEntrySyncRecords: vi.fn(), getBatches: vi.fn(), getInjectionSites: vi.fn(), updateEntryDetailsTransaction: vi.fn() }));
 vi.mock('../services/entryActions', () => ({ reverseEntryById: vi.fn() }));
 const mockedEntries = vi.mocked(getEntries);
 const mockedSync = vi.mocked(getEntrySyncRecords);
 const mockedBatches = vi.mocked(getBatches);
-const mockedSite = vi.mocked(getInjectionSite);
+const mockedSites = vi.mocked(getInjectionSites);
 const mockedUpdate = vi.mocked(updateEntryDetailsTransaction);
 const mockedReverse = vi.mocked(reverseEntryById);
 const base = { substanceId: 'meph', substanceName: 'Мефедрон', methodId: 'inject', methodName: 'Инъекция', dose: 1, doseUnit: 'мл', methodDetails: {}, alone: true, createdAt: 1, updatedAt: 1 };
@@ -23,7 +23,7 @@ beforeEach(() => {
   ]);
   mockedSync.mockResolvedValue([{ entityId: 'new', operationId: 'op', createOperationId: 'op', state: 'pending', revision: 0 }]);
     mockedBatches.mockResolvedValue([]);
-    mockedSite.mockResolvedValue({ id: 's1', zoneId: 'upper-arms', label: 'левое плечо', createdAt: 1, updatedAt: 1 });
+    mockedSites.mockResolvedValue([{ id: 's1', zoneId: 'upper-arms', label: 'левое плечо', createdAt: 1, updatedAt: 1 }]);
     mockedUpdate.mockResolvedValue({ ...base, id: 'new', timestamp: 20 });
   mockedReverse.mockResolvedValue('reversed');
 });
@@ -42,10 +42,12 @@ describe('History', () => {
   it('opens entry details', async () => {
     render(<History />);
     await screen.findAllByText('2 записи');
+    // Строка списка показывает место инъекции рядом со способом.
+    expect(await screen.findByText(/1 мл · Инъекция · левое плечо/)).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole('button', { name: /Открыть/ })[0]);
     expect(screen.getByRole('dialog', { name: 'Запись' })).toBeInTheDocument();
-    // Место инъекции видно в карточке: siteId резолвится в подпись точки.
-    expect(await screen.findByText('левое плечо')).toBeInTheDocument();
+    // Место инъекции видно и в карточке записи (в строке списка оно уже есть).
+    expect(screen.getAllByText(/левое плечо/).length).toBeGreaterThanOrEqual(2);
   });
 
   it('edits time and note through atomic update', async () => {
