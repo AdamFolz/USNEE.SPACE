@@ -1,9 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
-import { lockAccount, openTelegramAccount, telegramLaunch } from './integrations/account';
+import { lockAccount, telegramLaunch } from './integrations/account';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { setupPwaUpdates } from './pwa/setupUpdates';
+import { AccountGate } from './components/AccountGate';
 import './index.css';
 
 const root = document.getElementById('root')!;
@@ -23,38 +24,9 @@ async function start() {
   }
 }
 
-function AccountGate() {
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState(false);
-  const login = async () => {
-    setBusy(true);
-    try {
-      await openTelegramAccount();
-      await start();
-    } catch {
-      setError(true);
-      setBusy(false);
-    }
-  };
-  return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-5 p-6 text-usnee-text">
-      <h1 className="display text-title-xl">USNEE</h1>
-      <p>Открой дневник своего аккаунта Telegram. Для входа сервер проверит данные запуска. Синхронизация записей включается отдельно в настройках.</p>
-      <button className="min-h-12 rounded-xl bg-usnee-brand p-3 font-bold text-black" disabled={busy} onClick={login}>
-        {busy ? 'Проверяем вход…' : 'Войти через Telegram'}
-      </button>
-      {error && <p role="alert">Вход не подтверждён. Проверь интернет и открой приложение заново из Telegram.</p>}
-      <p className="text-body-sm text-usnee-text2">Записи из прежней версии остались в локальном дневнике. Для переноса используй экспорт и импорт в настройках.</p>
-      <button className="min-h-12 rounded-xl border border-usnee-border p-3" disabled={busy} onClick={() => void start()}>
-        Открыть локальный дневник без синхронизации
-      </button>
-    </main>
-  );
-}
-
 if (telegramLaunch()) {
   window.Telegram?.WebApp?.ready?.();
-  renderer.render(<AccountGate />);
+  renderer.render(<AccountGate start={start} />);
 } else {
   void start();
 }

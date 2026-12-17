@@ -30,7 +30,8 @@ export async function openTelegramAccount() {
     cache: 'no-store', credentials: 'omit', redirect: 'error',
     signal: AbortSignal.timeout(10000)
   });
-  if (!res.ok) throw new Error('Invalid Telegram session');
+  if (res.status === 401) throw new Error('Invalid Telegram session');
+  if (!res.ok) throw new Error('Account server unavailable');
   const id = (await res.json())?.telegramId;
   if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))
     || telegramLaunch() !== launch || started || identity) throw new Error('Invalid Telegram account');
