@@ -493,7 +493,9 @@ export default function Settings() {
           </div>
 
           {/* Импорт данных */}
-          <button
+          <div className="space-y-2 border-t border-usnee-surface2 pt-3">
+            <p className="text-caption uppercase text-usnee-text3">Данные</p>
+            <button
             onClick={async () => {
               const fileInput = document.createElement('input');
               fileInput.type = 'file';
@@ -532,6 +534,7 @@ export default function Settings() {
             <Download className="h-4 w-4" />
             Импортировать данные
           </button>
+          </div>
         </div>
       </section>
 
