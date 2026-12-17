@@ -28,6 +28,8 @@ interface RecordSummaryProps {
   };
   entry?: ConsumptionEntry;
   batch?: Batch | null;
+  /** Подпись места инъекции (резолв entry.siteId на стороне экрана). */
+  siteName?: string;
 }
 
 function formatTime(ts?: number): string {
@@ -36,7 +38,7 @@ function formatTime(ts?: number): string {
   return `${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-export function RecordSummary({ draft, entry, batch }: RecordSummaryProps) {
+export function RecordSummary({ draft, entry, batch, siteName }: RecordSummaryProps) {
   // Normalise both shapes so the component works for both the in-progress
   // Quick Record preview and the already-persisted entry detail sheet.
   const substanceName =
@@ -81,6 +83,7 @@ export function RecordSummary({ draft, entry, batch }: RecordSummaryProps) {
     <Surface className="space-y-3 p-4">
       <Row label="Вещество" value={substanceName} />
       <Row label="Способ" value={methodName} />
+      {siteName && <Row label="Место инъекции" value={siteName} />}
       <Row label="Количество" value={`${amountInput || '—'} ${amountUnit || ''}`.trim()} />
       {amount.calculatedMassMg !== undefined && (
         <Row label="Расчётная масса" value={`≈ ${formatAmount(amount.calculatedMassMg)} мг`} />

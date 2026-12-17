@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { EntrySyncRecord } from '../contracts';
 import type { Batch, ConsumptionEntry } from '../types';
-import { getBatches, getEntries, getEntrySyncRecords, updateEntryDetailsTransaction } from '../utils/db';
+import { getBatches, getEntries, getEntrySyncRecords, getInjectionSite, updateEntryDetailsTransaction } from '../utils/db';
 import { formatDateTime } from '../utils/date';
 import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
 import { reverseEntryById } from '../services/entryActions';
 import { trackEvent } from '../integrations/analytics';
 import { lastRecordContextFromEntry } from '../domain/record';
+import { siteZoneLabel } from '../domain/injectionSites';
 import { useAppStore } from '../stores/appStore';
 import { SUBSTANCES } from '../constants/substances';
 import { BottomSheet, Button, Dialog, InlineNotice, StatusBadge, Surface, TopBar } from '../components/ui';
@@ -26,6 +27,7 @@ export function History() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<ConsumptionEntry | null>(null);
+  const [selectedSiteName, setSelectedSiteName] = useState('');
   const [editing, setEditing] = useState<ConsumptionEntry | null>(null);
   const [deleteEntry, setDeleteEntry] = useState<ConsumptionEntry | null>(null);
   const [editTime, setEditTime] = useState('');
@@ -59,6 +61,21 @@ export function History() {
     window.addEventListener('usnee:sync-changed', refresh);
     return () => window.removeEventListener('usnee:sync-changed', refresh);
   }, [load]);
+
+  // Место инъекции хранится ссылкой (entry.siteId) на справочник точек — резолвим для карточки.
+  useEffect(() => {
+    let cancelled = false;
+    if (!selected?.siteId) {
+      setSelectedSiteName('');
+      return;
+    }
+    void getInjectionSite(selected.siteId).then((site) => {
+      if (!cancelled) setSelectedSiteName(site ? site.label || siteZoneLabel(site.zoneId) : '');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
 
   const openEdit = (entry: ConsumptionEntry) => {
     setEditing(entry);
@@ -222,7 +239,7 @@ export function History() {
       <BottomSheet open={Boolean(selected)} onClose={() => setSelected(null)} title="Запись">
         {selected && (
           <div className="space-y-3">
-            <RecordSummary entry={selected} />
+            <RecordSummary entry={selected} siteName={selectedSiteName} />
           </div>
         )}
       </BottomSheet>
