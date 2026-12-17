@@ -49,6 +49,7 @@ jobs:
 
       - name: Dump (custom format)
         env:
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
           PGSSLMODE: verify-full
           PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
         run: |
