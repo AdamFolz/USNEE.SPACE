@@ -9,6 +9,10 @@ name: Postgres backup (pg_dump)
 #                  pooler-URI тоже годится; нужен выбор на чтение всей схемы)
 #   BACKUP_KEY   — passphrase шифрования, своя строка, НЕ пароль от Supabase
 #
+# TLS: сертификаты Supabase подписаны их собственным CA (Supabase Root 2021 CA),
+# публичного доверия к нему нет. Корневой сертификат лежит в supabase/prod-ca-2021.crt
+# (публичный trust-материал, sha256 70072358…f3b7), поэтому verify-full работает.
+#
 # Установка:
 #   gh secret set POSTGRES_URL < connection-string.txt
 #   gh secret set BACKUP_KEY   < backup-passphrase.txt
@@ -51,7 +55,7 @@ jobs:
         env:
           POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
           PGSSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          PGSSLROOTCERT: ${{ github.workspace }}/supabase/prod-ca-2021.crt
         run: |
           mkdir -p out
           stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
