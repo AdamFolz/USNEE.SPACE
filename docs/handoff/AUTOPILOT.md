@@ -22,6 +22,18 @@
 - Не ломать инварианты `AGENTS.md` (RLS, verify_jwt=false, ADR 0004, и т.д.).
 - Не создавать второй Supabase-проект.
 
+## Диагностика непрерывности (17.12.2026)
+
+- Причина коротких итераций: контекст этой сессии не сжимался автоматически.
+  Факты конфигурации: `opencode.jsonc` → `"compaction": { "auto": false }`;
+  `dcp.jsonc` → `manualMode.enabled=true`, `automaticStrategies=false`.
+  Лимита времени у automation нет (trigger `every`, lastOutcome `fired`).
+- Исправление: `compaction.auto` → `true` (бэкап `opencode.jsonc.bak-autopilot-20261217`).
+  Для применения может потребоваться перезапуск OpenCode.
+- Каденс: automation каждые 5 минут (было 30), промпт сам завершается, если очередь пуста.
+- Практическая проверка: shell-automation сработала (строка `shell tick` записана).
+  Prompt→субагент сработал по триггеру, но наблюдаемого результата не дал — на эту схему не опираемся.
+
 ## Очередь
 
 1. BLOCKED Экран «Plus»: нужен платёжный канал (Telegram Stars), цена и решение владельца; без invoice link кнопка была бы мёртвой.
