@@ -30,7 +30,7 @@
 4. TODO Визуальный слой: продуманные пустые состояния и микроанимации переходов на существующих токенах.
 5. TODO Инвентаризация Skills: изучить каталог, полезные для USNEE зарегистрировать в `docs/handoff/TOOLS.md`, применять в работе.
 6. TODO Аудит согласованности экранов с `docs/ui-terms.md` (тон, запреты, подписи).
-7. TODO Документация: `docs/context/INFRASTRUCTURE.md` всё ещё описывает старый FastAPI-бэкенд — привести к Supabase Edge Functions.
+7. DONE Документация: `docs/context/INFRASTRUCTURE.md` приведён к Supabase Edge Functions (блупринт помечен как история).
 
 ## Журнал
 
