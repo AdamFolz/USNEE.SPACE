@@ -11,6 +11,11 @@ describe('record domain', () => {
   it('keeps scientific notation intact (BUG-004: 1e5 must not become 15)', () => expect(normalizeAmountInput('1e5')).toBe('1e5'));
   it('keeps leading minus intact so validation can reject it (BUG-004: -10 must not become 10)', () => expect(normalizeAmountInput('-10')).toBe('-10'));
   it.each(['', '0', '-2'])('rejects invalid amount %s', (value) => expect(parseRecordAmount(value, 'мг').valid).toBe(false));
+  it.each(['1e164', '999999999', '100001'])('rejects absurd amount %s (digit flood / overflow)', (value) => expect(parseRecordAmount(value, 'мг').valid).toBe(false));
+  it('rejects a mass above the cap even when the unit value is plausible', () => {
+    expect(parseRecordAmount('100000', 'г').valid).toBe(false); // 100 кг в мг
+    expect(parseRecordAmount('100', 'г').valid).toBe(true);     // ровно 100 г — граница
+  });
   it('converts grams and solution ml to mg', () => {
     expect(parseRecordAmount('1.5', 'г').calculatedMassMg).toBe(1500);
     expect(parseRecordAmount('1', 'мл', 20).calculatedMassMg).toBe(20);

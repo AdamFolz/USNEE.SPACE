@@ -26,6 +26,10 @@ export interface AmountResult {
   error?: string;
 }
 
+/** Верхние границы разумного разового ввода: защита от «флуда цифрами» и переполнения массы. */
+const MAX_AMOUNT = 100_000;
+const MAX_MASS_MG = 100_000; // 100 г в мг
+
 export function normalizeAmountInput(input: string): string {
   const withDot = input.replace(',', '.');
   // BUG-004: если ввод уже валидное число (в т.ч. научная нотация 1e5),
@@ -42,12 +46,18 @@ export function parseRecordAmount(input: string, unit: string, concentrationMgMl
   const normalized = normalizeAmountInput(input);
   const value = Number(normalized);
   if (!normalized || !Number.isFinite(value) || value <= 0) return { valid: false, error: 'Введи количество больше нуля' };
+  // Разовая доза больше 100 000 в любой единице (или масса больше 100 г) — мусорный ввод:
+  // длинный «флуд» цифрами проходил как конечное число и всплывал в журнале как 1e+164 г.
+  if (value > MAX_AMOUNT) return { valid: false, error: 'Слишком большое количество' };
   let calculatedMassMg: number | undefined;
   if (unit === 'г') calculatedMassMg = value * 1000;
   else if (unit === 'мг') calculatedMassMg = value;
   else if (unit === 'мл' && concentrationMgMl && concentrationMgMl > 0) calculatedMassMg = value * concentrationMgMl;
   if (calculatedMassMg !== undefined && (!Number.isFinite(calculatedMassMg) || calculatedMassMg <= 0)) {
     return { valid: false, error: 'Не удалось рассчитать расход. Проверь количество и единицы.' };
+  }
+  if (calculatedMassMg !== undefined && calculatedMassMg > MAX_MASS_MG) {
+    return { valid: false, error: 'Слишком большое количество' };
   }
   return { valid: true, value, normalized, calculatedMassMg };
 }
