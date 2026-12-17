@@ -24,6 +24,8 @@ export const MAX_IMPORT_ITEMS_PER_STORE = 10_000;
 const MIN_TS = Date.UTC(2000, 0, 1);
 const MAX_TS = Date.now() + 10 * 365 * 24 * 3600 * 1000;
 const MAX_ID_LENGTH = 128;
+const CLEAN_DAYS_KEY = 'usnee-clean-days';
+const MAX_CLEAN_DAYS = 3660; // 10 лет дневных отметок
 
 const VALID_SUBSTANCE_IDS = new Set(SUBSTANCES.map((s) => s.id));
 const CUSTOM_SUBSTANCE_ID = 'custom'; // see QuickRecordScreen handleSubstanceSelect
@@ -39,6 +41,8 @@ export interface ExportFile {
   accountSnapshots: AccountSnapshot[];
   /** Только публичные настройки; PIN и пароль экспорта никогда не покидают устройство. */
   settings?: Record<string, unknown>;
+  /** Дни без записей (localStorage вне IndexedDB): без поля не переживают переезд устройства. */
+  cleanDays?: number[];
 }
 
 export interface ImportReport {
@@ -147,6 +151,34 @@ export function sanitizeConsumptionEntry(value: unknown): ConsumptionEntry | und
   };
 }
 
+function mergeCleanDays(incoming: number[]): number {
+  if (!incoming.length) return 0;
+  const merged = sanitizeCleanDays([...readCleanDays(), ...incoming]);
+  try {
+    localStorage.setItem(CLEAN_DAYS_KEY, JSON.stringify(merged));
+  } catch {
+    return 0;
+  }
+  return merged.length;
+}
+
+export function sanitizeCleanDays(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const days = value
+    .filter((item): item is number => typeof item === 'number' && Number.isFinite(item) && item >= MIN_TS && item <= MAX_TS)
+    .slice(0, MAX_CLEAN_DAYS);
+  return [...new Set(days)].sort((a, b) => a - b);
+}
+
+export function readCleanDays(): number[] {
+  try {
+    const raw = localStorage.getItem(CLEAN_DAYS_KEY);
+    return raw ? sanitizeCleanDays(JSON.parse(raw)) : [];
+  } catch {
+    return [];
+  }
+}
+
 // ---------- Экспорт: все USER_DATA_STORES + accounts ----------
 
 export async function buildBackupExport(publicSettings?: Record<string, unknown>): Promise<ExportFile> {
@@ -173,6 +205,8 @@ export async function buildBackupExport(publicSettings?: Record<string, unknown>
     }
   }
   if (publicSettings) file.settings = publicSettings;
+  const cleanDays = readCleanDays();
+  if (cleanDays.length) file.cleanDays = cleanDays;
   writeBackupMeta(file.exportedAt);
   trackEvent('backup_export_created', { entries: file.entries.length });
   return file;
@@ -199,6 +233,8 @@ export function parseBackupImport(parsed: unknown): ExportFile {
   if (typeof file.v === 'number' && file.v > EXPORT_VERSION) {
     throw new Error(`Файл из более новой версии приложения (v${file.v}); обнови приложение`);
   }
+  // Мусор в необязательном поле не должен ломать импорт основных данных.
+  if (file.cleanDays !== undefined) file.cleanDays = sanitizeCleanDays(file.cleanDays);
   return file;
 }
 
@@ -368,6 +404,9 @@ export async function runBackupImport(file: ExportFile): Promise<ImportReport> {
   report.accepted += plansA.records.length + plansS.records.length;
   report.skipped += plansA.skipped + plansS.skipped;
   report.applied += plansA.records.length + plansS.records.length;
+
+  // Дни без записей: объединение с локальными, не перезапись (импорт — мерж-дополнение).
+  mergeCleanDays(Array.isArray(file.cleanDays) ? file.cleanDays : []);
 
   trackEvent('backup_import_done', { accepted: report.accepted, skipped: report.skipped });
   return report;

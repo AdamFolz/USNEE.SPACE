@@ -191,3 +191,23 @@ describe('usnee-export v2 + injectionSites', () => {
     expect((await db.get('entries', 'entry-33'))?.siteId).toBeUndefined();
   });
 });
+describe('cleanDays: дни без записей переживают экспорт и импорт', () => {
+  it('экспорт включает санитизированные дни, импорт объединяет с локальными', async () => {
+    const day1 = Date.UTC(2026, 0, 1);
+    const day2 = Date.UTC(2026, 0, 2);
+    const day3 = Date.UTC(2026, 0, 3);
+    localStorage.setItem('usnee-clean-days', JSON.stringify([day1, day3, 'garbage', -5]));
+    const file = await buildBackupExport();
+    expect(file.cleanDays).toEqual([day1, day3]);
+
+    localStorage.setItem('usnee-clean-days', JSON.stringify([day2]));
+    await runBackupImport(parseBackupImport(file));
+    expect(JSON.parse(localStorage.getItem('usnee-clean-days')!)).toEqual([day1, day2, day3]);
+    localStorage.removeItem('usnee-clean-days');
+  });
+
+  it('битое необязательное поле не ломает импорт основных данных', () => {
+    const file = parseBackupImport({ format: EXPORT_FORMAT, v: EXPORT_VERSION, cleanDays: 'nope' });
+    expect(file.cleanDays).toEqual([]);
+  });
+});
