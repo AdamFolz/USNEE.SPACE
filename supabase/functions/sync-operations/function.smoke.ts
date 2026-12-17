@@ -187,11 +187,12 @@ async function initData(userId = 4242, ageSeconds = 0, token = TOKEN): Promise<s
   return params.toString();
 }
 
-const request = (path: string, options: { method?: string; initData?: string | null; body?: unknown } = {}) => {
+const request = (path: string, options: { method?: string; initData?: string | null; body?: unknown; prefix?: string } = {}) => {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (options.initData !== null) headers['X-Telegram-Init-Data'] = options.initData ?? '';
   // Путь как в дашборде: функция живёт под /functions/v1/<name>, маршрут — после него.
-  return route(new Request(`https://ref.supabase.co/functions/v1/sync-operations${path}`, {
+  // prefix подменяется в тестах: прод 17.12.2026 отдавал путь с 'sync-operations', но без '/functions/v1'.
+  return route(new Request(`https://ref.supabase.co${options.prefix ?? '/functions/v1/sync-operations'}${path}`, {
     method: options.method ?? 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -308,6 +309,12 @@ async function main() {
   await response('/api/sync/operations', { method: 'POST', initData: await initData(22), body: operation('g3', { entityId: 'other-1' }) });
   const noAuthEntries = await response('/api/sync/entries');
   check('GET /api/sync/entries без initData → 401 (не пинг!)', noAuthEntries.status === 401 && noAuthEntries.body.error === 'MISSING_INIT_DATA', JSON.stringify(noAuthEntries.body));
+  // Прод 17.12.2026: гейтвей отдаёт pathname с 'sync-operations', но без '/functions/v1'.
+  // Раньше такой путь проваливался в широкий пинг, и восстановление с сервера получало пустоту.
+  for (const prefix of ['/sync-operations', '/functions/v1/sync-operations/functions/v1/sync-operations']) {
+    const bare = await response('/api/sync/entries', { prefix });
+    check(`GET /api/sync/entries под префиксом ${prefix} → 401 (не пинг!)`, bare.status === 401 && bare.body.error === 'MISSING_INIT_DATA', JSON.stringify(bare.body));
+  }
   const entries = await response('/api/sync/entries', { initData: await initData(11) });
   check('GET /api/sync/entries → свои записи по occurredAt',
     entries.status === 200 && Array.isArray(entries.body.entries) && entries.body.entries.map((e: Row) => e.entryId).join() === 'own-2,own-1'

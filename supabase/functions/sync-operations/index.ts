@@ -245,7 +245,13 @@ async function replayRejection(database: ReturnType<typeof db>, auth: Authorized
 
 function routeOf(req: Request): { path: string; url: URL } {
   const url = new URL(req.url);
-  const path = (url.pathname.replace(/^.*\/functions\/v1\/sync-operations/, '') || '/').replace(/\/+$/, '') || '/';
+  // Префикс гейтвея не фиксируем: прод 17.12.2026 отдавал POST /xx в /operations-обработчик,
+  // значит 'sync-operations' в pathname есть, а '/functions/v1' перед ним может и не быть.
+  // Режем по последнему сегменту слага; если слага нет вообще — путь уже относительный.
+  const segments = url.pathname.split('/');
+  const slugAt = segments.lastIndexOf('sync-operations');
+  const rest = slugAt >= 0 ? segments.slice(slugAt + 1) : segments;
+  const path = ('/' + rest.join('/')).replace(/\/+$/, '') || '/';
   return { path, url };
 }
 
