@@ -550,6 +550,12 @@ export async function restoreWipeBackup(): Promise<number> {
 
 export async function resetUserData(options?: { forceWithoutBackup?: boolean }): Promise<void> {
   await clearAllData(options);
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(accountKey("usnee-draft:"))) sessionStorage.removeItem(key);
+    }
+  } catch { /* sessionStorage can be disabled */ }
   // Все наши localStorage-ключи по префиксу, а не по списку: zustand-стор, дни без записей,
   // баннеры, метаданные бэкапа, состояние PostHog (ph_, GDPR Art. 17). Новый ключ
   // не должен пережить вайп из-за забытой строки.

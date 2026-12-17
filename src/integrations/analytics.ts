@@ -37,6 +37,9 @@ export function initAnalytics(): void {
   try {
     posthog.init(POSTHOG_PROJECT_KEY, {
       api_host: POSTHOG_HOST,
+      persistence: 'memory',
+      capture_pageview: false,
+      capture_pageleave: false,
       autocapture: false,
       disable_session_recording: true,
       ip: false,
