@@ -204,7 +204,7 @@ async function authorize(raw: string): Promise<Authorized> {
   } catch {
     id = undefined;
   }
-  if (typeof id !== 'number' || !Number.isFinite(id)) throw new AuthError('NO_USER');
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new AuthError('NO_USER');
   return { userId: id, initDataHash: await sha256Hex(raw), authDate };
 }
 
@@ -443,6 +443,21 @@ export async function route(req: Request): Promise<Response> {
   const { path, url } = routeOf(req);
   try {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+
+    if (req.method === 'GET' && path === '/api/account') {
+      // Only the signed launch data determines ownership. No diary data is read here.
+      try {
+        const auth = await authorize(req.headers.get('X-Telegram-Init-Data') ?? '');
+        const replay = await replayRejection(db(), auth);
+        if (replay) return json({ error: replay }, 401);
+        const response = json({ telegramId: String(auth.userId) });
+        response.headers.set('Cache-Control', 'private, no-store');
+        return response;
+      } catch (error) {
+        if (error instanceof AuthError) return json({ error: error.code }, 401);
+        throw error;
+      }
+    }
 
     if (req.method === 'GET') {
       // Маршруты данных — раньше широкого пинга. Пинг остаётся ответом на ЛЮБОЙ другой GET

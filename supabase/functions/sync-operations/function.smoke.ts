@@ -235,6 +235,15 @@ async function main() {
   }
 
   // 2. POST без подписи: 401, но в ack-форме (клиент обязан увидеть operationId/entityId/serverTime).
+  const account = await response('/api/account?userId=999', { initData: await initData(11) });
+  check('account uses the signed Telegram id only', account.status === 200 && account.body.telegramId === '11');
+  const otherAccount = await response('/api/account', { initData: await initData(22) });
+  check('accounts stay distinct', otherAccount.body.telegramId === '22');
+  for (const raw of [null, 'garbage', await initData(11, 4000)]) {
+    const invalid = await response('/api/account', { initData: raw });
+    check('account rejects missing, bad or expired data', invalid.status === 401 && !invalid.body.telegramId);
+  }
+  resetTables();
   const unsigned = await response('/api/sync/operations', { method: 'POST', initData: null, body: operation('u1') });
   check('POST без initData → 401 MISSING_INIT_DATA в ack-форме',
     unsigned.status === 401 && unsigned.body.errorCode === 'MISSING_INIT_DATA' && unsigned.body.operationId === 'u1'
