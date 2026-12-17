@@ -478,37 +478,26 @@ export async function getNorsSessions(): Promise<NorsSession[]> { return (await 
 /** Полная очистка данных и мета-сторов. Дамп прошлого состояния кладётся в 'wipeBackups' ДО первой очистки. */
 export async function clearAllData(options?: { forceWithoutBackup?: boolean }): Promise<void> {
   const database = await getDB();
-  // Дамп только данных-сторов: из дублирующих служебных/accounts смысла нет.
-  const dumpStores = USER_DATA_STORES.filter((name): name is Exclude<StoreName,'wipeBackups'> => name !== 'accounts' && name !== 'accountSnapshots');
-  const preDump: WipeBackup['payload']['stores'] = {} as WipeBackup['payload']['stores'];
-  for (const name of dumpStores) {
-    preDump[name] = await database.getAll(name);
-  }
-  const hasAnyData = dumpStores.some((name) => preDump[name].length > 0)
-    || (await database.getAll('accounts')).length > 0
-    || (await database.getAll('accountSnapshots')).length > 0;
-  let backupFailed = false;
-  if (hasAnyData) {
-    try {
-      await database.put('wipeBackups', {
-        id: 'latest',
-        backupVersion: WIPE_BACKUP_VERSION,
-        wipedAt: Date.now(),
-        payload: { stores: preDump }
-      });
-    } catch (dumpErr) {
-      if (options?.forceWithoutBackup) {
-        backupFailed = true;
-      } else {
-        throw new Error('WIPE_BACKUP_WRITE_FAILED: ' + (dumpErr as Error)?.message);
+  const tx = database.transaction(ALL_STORES, 'readwrite');
+  try {
+    if (!options?.forceWithoutBackup) {
+      const stores = {} as WipeBackup['payload']['stores'];
+      for (const name of USER_DATA_STORES) stores[name] = await tx.objectStore(name).getAll();
+      if (USER_DATA_STORES.some(name => stores[name].length)) {
+        await tx.objectStore('wipeBackups').put({
+          id: 'latest', backupVersion: WIPE_BACKUP_VERSION,
+          wipedAt: Date.now(), payload: { stores }
+        });
       }
     }
+    for (const name of USER_DATA_STORES) await tx.objectStore(name).clear();
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* transaction already ended */ }
+    await tx.done.catch(() => undefined);
+    if (!options?.forceWithoutBackup) throw new Error('WIPE_BACKUP_WRITE_FAILED: ' + String(error));
+    throw error;
   }
-  const names: StoreName[] = [...USER_DATA_STORES]; // wipeBackups не чистим — дамп должен пережить вайп
-  const tx = database.transaction(names, 'readwrite');
-  await Promise.all(names.map((name) => tx.objectStore(name).clear()));
-  await tx.done;
-  if (backupFailed) throw new Error('WIPE_BACKUP_SKIPPED_QUOTA_FULL');
 }
 
 /** Двухшаговый вайп, шаг 2: пользователь осознанно стирает копию для отката. */
@@ -602,7 +591,7 @@ export async function importEntriesLocalOnly(entries: unknown[]): Promise<number
 }
 
 
-const DATA_STORES: StoreName[] = ['entries', 'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements', 'entrySync'];
+const SNAPSHOT_STORES = ['entries', 'batches', 'sleep', 'mood', 'food', 'water'] as const;
 
 /** Лимит снапшотов на аккаунт (FIFO: старшие удаляются). */
 export const SNAPSHOTS_PER_ACCOUNT_LIMIT = 5;
@@ -715,22 +704,29 @@ export async function deleteAccountSnapshot(snapshotId: string): Promise<void> {
   await database.delete('accountSnapshots', snapshotId);
 }
 
-/** Полная замена локальных данных содержимым копии. Возвращает число записей. */
+/** Legacy snapshots contain only six collections. Never replace local changes. */
 export async function restoreAccountSnapshot(snapshotId: string): Promise<number> {
   const database = await initDB();
-  const snapshot = await database.get('accountSnapshots', snapshotId);
-  if (!snapshot) throw new Error('Копия не найдена');
-
-  const tx = database.transaction(DATA_STORES, 'readwrite');
-  await Promise.all(DATA_STORES.map((store) => tx.objectStore(store).clear()));
-  await Promise.all([
-    ...snapshot.payload.entries.map((row) => tx.objectStore('entries').put(row)),
-    ...snapshot.payload.batches.map((row) => tx.objectStore('batches').put(row)),
-    ...snapshot.payload.sleep.map((row) => tx.objectStore('sleep').put(row)),
-    ...snapshot.payload.mood.map((row) => tx.objectStore('mood').put(row)),
-    ...snapshot.payload.food.map((row) => tx.objectStore('food').put(row)),
-    ...snapshot.payload.water.map((row) => tx.objectStore('water').put(row))
-  ]);
-  await tx.done;
-  return snapshot.payload.entries.length;
+  const tx = database.transaction([...SNAPSHOT_STORES, 'accountSnapshots', 'outbox', 'entrySync'], 'readwrite');
+  try {
+    const snapshot = await tx.objectStore('accountSnapshots').get(snapshotId);
+    if (!snapshot) throw new Error('Копия не найдена');
+    const pending = new Set((await tx.objectStore('outbox').getAll()).map(op => op.entityId));
+    let added = 0;
+    for (const name of SNAPSHOT_STORES) {
+      const store = tx.objectStore(name);
+      for (const row of snapshot.payload[name]) {
+        if (pending.has(row.id) || await store.getKey(row.id) !== undefined) continue;
+        if (name === 'entries' && await tx.objectStore('entrySync').getKey(row.id) !== undefined) continue;
+        await store.add(row as never);
+        added++;
+      }
+    }
+    await tx.done;
+    return added;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already aborted */ }
+    await tx.done.catch(() => undefined);
+    throw error;
+  }
 }

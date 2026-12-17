@@ -194,7 +194,7 @@ export default function Accounts() {
                             {formatStamp(snapshot.createdAt)} · {snapshotSummary(snapshot.counts)}
                           </p>
                           {restorePending === snapshot.id && (
-                            <p className="text-caption text-usnee-brand">Нажми ещё раз: текущие данные заменятся</p>
+                            <p className="text-caption text-usnee-brand">Нажми ещё раз: добавятся недостающие записи</p>
                           )}
                         </div>
                         <button
@@ -233,7 +233,7 @@ export default function Accounts() {
 
       {active && (
         <p className="text-caption text-usnee-text3">
-          Восстановление копии заменяет все текущие данные на устройстве содержимым копии. Перед заменой сохрани свежую копию.
+          Из копии добавятся только отсутствующие записи дневника, партии, сон, настроение, еда и вода. Текущие данные сохранятся.
         </p>
       )}
     </div>

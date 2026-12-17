@@ -194,12 +194,6 @@ export default function Settings() {
     setDeleteError('');
     try {
       await resetUserData();
-      updateSettings({
-        pinHash: undefined,
-        dailyLimit: undefined,
-        limitSubstance: undefined,
-        onboardingCompleted: false
-      });
       window.location.reload();
     } catch (err) {
       setDeleteStage(0);
@@ -209,28 +203,16 @@ export default function Settings() {
         if (window.confirm('Копию сохранить не удалось (хранилище переполнено?). Стереть данные без копии?\n\nВнимание: откат после удаления будет НЕдоступен. Перед продолжением лучше сначала сделать экспорт в файл.')) {
           try {
             await resetUserData({ forceWithoutBackup: true });
-            updateSettings({
-              pinHash: undefined,
-              dailyLimit: undefined,
-              limitSubstance: undefined,
-              onboardingCompleted: false
-            });
             window.location.reload();
-          } catch (forceErr) {
-            const fMsg = (forceErr as Error)?.message ?? '';
-            if (fMsg.startsWith('WIPE_BACKUP_SKIPPED_QUOTA_FULL')) {
-              window.alert('Данные стёрты. Без копии для отката — как было подтверждено.');
-              window.location.reload();
-              return;
-            }
-            setDeleteError('Не получилось удалить даже без копии: браузер не дал доступ к базе. Данные на месте.');
+          } catch {
+            setDeleteError('Не удалось завершить очистку. Проверь данные и настройки после перезапуска.');
           }
         }
         // Отказ от второго диалога — данные не тронуты, состояние кнопки сброшено выше.
         return;
       }
       setDeleteError(
-        'Не получилось удалить: браузер не дал доступ к базе. Данные на месте — попробуй закрыть другие вкладки приложения.'
+        'Не удалось завершить очистку. Проверь данные и настройки после перезапуска.'
       );
     }
   };
