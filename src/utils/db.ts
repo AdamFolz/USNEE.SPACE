@@ -546,13 +546,12 @@ export async function restoreWipeBackup(): Promise<number> {
 
 export async function resetUserData(options?: { forceWithoutBackup?: boolean }): Promise<void> {
   await clearAllData(options);
-  localStorage.removeItem('usnee-clean-days');
-  localStorage.removeItem('usnee-app-store');
-  // Очистка PostHog analytics state при вайпе (фаза 2 п.2, GDPR Art. 17 right to erasure).
-  // ph_* ключи: distinct_id, session_id, enabled_feature_flags, persisted_props и т.д.
+  // Все наши localStorage-ключи по префиксу, а не по списку: zustand-стор, дни без записей,
+  // баннеры, метаданные бэкапа, состояние PostHog (ph_, GDPR Art. 17). Новый ключ
+  // не должен пережить вайп из-за забытой строки.
   for (let i = localStorage.length - 1; i >= 0; i--) {
     const key = localStorage.key(i);
-    if (key?.startsWith('ph_')) localStorage.removeItem(key);
+    if (key && (key.startsWith('usnee-') || key.startsWith('ph_'))) localStorage.removeItem(key);
   }
 }
 

@@ -121,6 +121,20 @@ describe('clearAllData / resetUserData (вайп)', () => {
     expect(USER_DATA_STORES).not.toContain('wipeBackups');
     expect(SERVICE_STORES).toContain('wipeBackups');
   });
+
+  it('вайп чистит все usnee- и ph_ ключи localStorage, а не только известный список', async () => {
+    localStorage.setItem('usnee-clean-days', '[1]');
+    localStorage.setItem('usnee-last-backup-at', '123');
+    localStorage.setItem('usnee-backup-banner-dismissed', '1');
+    localStorage.setItem('usnee-app-store', '{}');
+    localStorage.setItem('ph_distinct_id', 'x');
+    localStorage.setItem('foreign-app', 'keep');
+    await resetUserData();
+    for (const key of ['usnee-clean-days', 'usnee-last-backup-at', 'usnee-backup-banner-dismissed', 'usnee-app-store', 'ph_distinct_id']) {
+      expect(localStorage.getItem(key), `ключ '${key}' пережил вайп`).toBeNull();
+    }
+    expect(localStorage.getItem('foreign-app')).toBe('keep');
+  });
 });
 
 // ---- Дамп и восстановление ----
