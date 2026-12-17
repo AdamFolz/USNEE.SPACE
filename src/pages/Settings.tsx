@@ -379,7 +379,9 @@ export default function Settings() {
               <div key={operation.operationId} className="rounded-lg bg-usnee-surface2 p-3">
                 <p className="text-body-sm font-bold text-usnee-text">Запись «{entryName}» не отправляется</p>
                 <p className="mt-0.5 text-caption text-usnee-text2">
-                  Сервер отклонил изменение ({operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.
+                  {operation.blocked?.errorCode === 'IMPORT_REVIEW'
+                    ? 'Операция из копии. Проверь аккаунт Telegram и источник файла перед отправкой.'
+                    : `Сервер отклонил изменение (${operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.`}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {/* В blocked попадают только терминальные ack'и сервера (rejected/conflict):
@@ -391,7 +393,7 @@ export default function Settings() {
                       onClick={() => void handleResumeBlocked(operation.operationId)}
                       className="min-h-11 rounded-lg border border-usnee-border bg-usnee-surface px-4 text-body-sm font-bold text-usnee-text transition-colors hover:border-usnee-borderStrong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
                     >
-                      Повторить
+                      {operation.blocked?.errorCode === 'IMPORT_REVIEW' ? 'Отправить в текущий аккаунт' : 'Повторить'}
                     </button>
                   )}
                   <button

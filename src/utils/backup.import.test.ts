@@ -69,9 +69,9 @@ describe('повторный импорт того же файла не даёт
     await closeDB();
 
     const report1 = await runBackupImport(parseBackupImport(JSON.parse(serializeExport({ ...file, exportedAt: 1793545200000 }))));
-    expect(report1.applied).toBeGreaterThan(0);
+    expect(report1.applied).toBe(0);
     const report2 = await runBackupImport(parseBackupImport(JSON.parse(serializeExport({ ...file, exportedAt: 1793631600000 }))));
-    expect(report2.applied).toBeGreaterThan(0);
+    expect(report2.applied).toBe(0);
 
     const { getEntries } = await import('./db');
     const list = await getEntries();
@@ -210,4 +210,33 @@ describe('cleanDays: дни без записей переживают эксп�
     const file = parseBackupImport({ format: EXPORT_FORMAT, v: EXPORT_VERSION, cleanDays: 'nope' });
     expect(file.cleanDays).toEqual([]);
   });
+});
+
+it('restores portable operations paused and keeps the local entry on repeated import', async () => {
+  const { getDB, getDueOutboxOperations } = await import('./db');
+  const db = await getDB();
+  const entry = makeEntry(1);
+  await db.add('entries', entry);
+  await db.add('outbox', {
+    entityType: 'entry', entityId: entry.id, operationId: 'original', kind: 'create',
+    createdAt: new Date().toISOString(), baseRevision: 0, attempts: 0, payload: { entryId: entry.id }
+  });
+  const file = parseBackupImport(JSON.parse(serializeExport(await buildBackupExport())));
+  await db.clear('entries');
+  await db.clear('outbox');
+  await runBackupImport(file);
+  expect((await db.get('outbox', 'original'))?.blocked?.errorCode).toBe('IMPORT_REVIEW');
+  expect(await getDueOutboxOperations(new Date().toISOString())).toEqual([]);
+  await db.put('entries', { ...entry, notes: 'newer' });
+  await runBackupImport(file);
+  expect((await db.get('entries', entry.id))?.notes).toBe('newer');
+  expect((await db.get('entrySync', entry.id))?.operationId).toBe('original');
+});
+
+it('rolls back earlier writes if the final store fails', async () => {
+  const file = parseBackupImport({ entries: [makeEntry(1)], entriesByStore: {
+    injectionSites: [{ id: 'bad', uncloneable: () => undefined }]
+  } });
+  await expect(runBackupImport(file)).rejects.toThrow();
+  expect(await getEntries()).toEqual([]);
 });

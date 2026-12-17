@@ -4,6 +4,7 @@
  * Инвариант формата: новая версия только ДОБАВЛЯЕТ читателей — файл v1
  * обязан читаться этим кодом всегда, v2 отличается только составом сторов.
  */
+import type { OutboxOperation } from '../contracts/sync';
 import type { ConsumptionEntry, LocalAccount, AccountSnapshot } from '../types';
 import { USER_DATA_STORES, getDB, isConsumptionEntry } from './db';
 import { SUBSTANCES } from '../constants/substances';
@@ -191,8 +192,9 @@ export async function buildBackupExport(publicSettings?: Record<string, unknown>
     accounts: [],
     accountSnapshots: []
   };
+  const snapshot = database.transaction([...USER_DATA_STORES], 'readonly');
   for (const store of USER_DATA_STORES) {
-    const rows = (await database.getAll(store)) as unknown[];
+    const rows = (await snapshot.objectStore(store).getAll()) as unknown[];
     if (store === 'entries') {
       file.entries = rows as ConsumptionEntry[];
     } else if (store === 'accounts') {
@@ -203,6 +205,7 @@ export async function buildBackupExport(publicSettings?: Record<string, unknown>
       file.entriesByStore![store as (typeof EXPORTED_PAYLOAD_STORES)[number]] = rows;
     }
   }
+  await snapshot.done;
   if (publicSettings) file.settings = publicSettings;
   const cleanDays = readCleanDays();
   if (cleanDays.length) file.cleanDays = cleanDays;
@@ -342,6 +345,36 @@ export async function runBackupImport(file: ExportFile): Promise<ImportReport> {
       report.duplicates += existing;
       report.applied += plan.records.length - existing;
     }
+    // A portable backup does not prove ownership of the current Telegram session.
+    const queue = file.entriesByStore?.outbox;
+    if (Array.isArray(queue) && queue.length) {
+      const outbox = tx.objectStore('outbox');
+      let restored = 0;
+      for (const raw of queue.slice(0, MAX_IMPORT_ITEMS_PER_STORE)) {
+        const op = raw as OutboxOperation;
+        if (!op || op.entityType !== 'entry' || !imported.has(op.entityId)
+          || typeof op.operationId !== 'string' || !op.operationId.trim() || op.operationId.length > MAX_ID_LENGTH
+          || typeof op.createdAt !== 'string' || !Number.isFinite(Date.parse(op.createdAt))
+          || !['create', 'update', 'delete', 'reverse'].includes(op.kind)
+          || !Number.isSafeInteger(op.baseRevision) || op.baseRevision < 0
+          || !op.payload || (op.payload as { entryId?: string }).entryId !== op.entityId
+          || await outbox.getKey(op.operationId) !== undefined) continue;
+        const blocked = { blockedAt: new Date().toISOString(), errorCode: 'IMPORT_REVIEW' };
+        await outbox.add({ ...op, attempts: 0, nextAttemptAt: undefined, blocked });
+        const prev = await sync.get(op.entityId);
+        await sync.put({ entityId: op.entityId, operationId: op.operationId,
+          createOperationId: op.kind === 'create' ? op.operationId : prev?.createOperationId,
+          revision: op.baseRevision, state: 'blocked', errorCode: blocked.errorCode });
+        restored++;
+      }
+      const skipped = queue.length - restored;
+      report.perStore.outbox = { accepted: restored, skipped, duplicates: 0 };
+      report.skipped += skipped;
+      report.accepted += restored;
+      report.applied += restored;
+      if (restored) problems.push('Операции из файла приостановлены до подтверждения в настройках синхронизации');
+      if (skipped) problems.push('Операции без новой связанной записи, дубли или некорректные данные пропущены');
+    }
     await tx.done;
   } catch (error) {
     try { tx.abort(); } catch { /* already aborted */ }
@@ -362,6 +395,7 @@ export async function runBackupImport(file: ExportFile): Promise<ImportReport> {
     }
   }
 
+  window.dispatchEvent(new Event('usnee:sync-changed'));
   trackEvent('backup_import_done', { accepted: report.accepted, skipped: report.skipped });
   return report;
 }
