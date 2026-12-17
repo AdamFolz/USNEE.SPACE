@@ -69,7 +69,16 @@ describe('InjectionMap', () => {
     renderPage();
     expect(await screen.findByText('левое предплечье')).toBeInTheDocument();
     expect(screen.getByText('была недавно')).toBeInTheDocument();
-    expect(screen.getByText(/1 записей/)).toBeInTheDocument();
+    expect(screen.getByText(/· 1 записей/)).toBeInTheDocument();
+    // Сводка зоны: сколько записей и какая точка последняя.
+    expect(screen.getByText(/1 записей в зоне · последняя: левое предплечье/)).toBeInTheDocument();
+  });
+
+  it('lists sites that entries still reference after the site was deleted', async () => {
+    mockedEntries.mockResolvedValue([{ ...entry, siteId: 'gone' }]);
+    renderPage();
+    expect(await screen.findByText('Точки вне справочника')).toBeInTheDocument();
+    expect(screen.getByText(/1 записей · последний раз/)).toBeInTheDocument();
   });
 
   it('adds a new site to the selected zone', async () => {

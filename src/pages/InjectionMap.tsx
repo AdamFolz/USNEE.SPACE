@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { ConsumptionEntry, InjectionSite, SiteZoneId } from '../types';
+import type { SiteZoneId } from '../types';
 import {
   SITE_ZONES,
   createInjectionSite,
-  deriveSiteUsages,
-  listInjectionSites,
+  getSiteBoard,
   removeInjectionSite,
   renameInjectionSite,
   siteZoneLabel,
-  type SiteState,
-  type SiteUsage
+  type SiteBoard,
+  type SiteCard,
+  type SiteState
 } from '../domain/injectionSites';
-import { getEntries } from '../utils/db';
 import { formatDateTime } from '../utils/date';
 import { Button, InlineNotice, StatusBadge, Surface, TopBar } from '../components/ui';
 
@@ -28,9 +27,7 @@ const STATE_TEXT: Record<SiteState, { label: string; tone: 'offline' | 'warning'
 export default function InjectionMap() {
   const navigate = useNavigate();
   const [zone, setZone] = useState<SiteZoneId>('forearms');
-  const [sites, setSites] = useState<InjectionSite[]>([]);
-  const [entries, setEntries] = useState<ConsumptionEntry[]>([]);
-  const [usages, setUsages] = useState<Map<string, SiteUsage>>(new Map());
+  const [board, setBoard] = useState<SiteBoard | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -39,11 +36,7 @@ export default function InjectionMap() {
 
   const load = useCallback(async () => {
     try {
-      const [siteList, entryList] = await Promise.all([listInjectionSites(), getEntries()]);
-      const stamp = Date.now();
-      setSites(siteList);
-      setEntries(entryList);
-      setUsages(deriveSiteUsages(entryList, stamp));
+      setBoard(await getSiteBoard());
       setError('');
     } catch {
       setError('Не удалось прочитать карту мест');
@@ -56,13 +49,10 @@ export default function InjectionMap() {
     void load();
   }, [load]);
 
-  const inZone = useMemo(
-    () =>
-      sites
-        .filter((site) => site.zoneId === zone)
-        .sort((left, right) => (usages.get(right.id)?.lastUsedAt ?? 0) - (usages.get(left.id)?.lastUsedAt ?? 0)),
-    [sites, usages, zone]
-  );
+  const zoneBoard = board?.zones.find((item) => item.zone.id === zone);
+  // Свежие точки сверху: экран отвечает на «куда я колол в последнее время».
+  const cards = (zoneBoard?.sites ?? []).slice().sort((left, right) => (right.usage.lastUsedAt ?? 0) - (left.usage.lastUsedAt ?? 0));
+  const lastCard = cards.find((card) => card.usage.lastUsedAt);
 
   const addSite = async () => {
     if (busy) return;
@@ -75,16 +65,16 @@ export default function InjectionMap() {
     }
   };
 
-  const startRename = (site: InjectionSite) => {
-    setRenamingId(site.id);
-    setRenameDraft(site.label ?? '');
+  const startRename = (card: SiteCard) => {
+    setRenamingId(card.site.id);
+    setRenameDraft(card.site.label ?? '');
   };
 
-  const saveRename = async (site: InjectionSite) => {
+  const saveRename = async (card: SiteCard) => {
     if (busy) return;
     setBusy(true);
     try {
-      await renameInjectionSite(site.id, renameDraft);
+      await renameInjectionSite(card.site.id, renameDraft);
       setRenamingId(null);
       await load();
     } finally {
@@ -92,17 +82,16 @@ export default function InjectionMap() {
     }
   };
 
-  const deleteSite = async (site: InjectionSite) => {
+  const deleteSite = async (card: SiteCard) => {
     if (busy) return;
-    const referencing = entries.filter((entry) => entry.siteId === site.id).length;
-    const name = site.label || siteZoneLabel(site.zoneId);
+    const referencing = card.usage.uses;
     const question = referencing > 0
-      ? `Удалить точку «${name}»? ${referencing} записей ссылаются на неё: в записях ссылка останется, из карты точка пропадёт.`
-      : `Удалить точку «${name}»?`;
+      ? `Удалить точку «${card.displayLabel}»? ${referencing} записей ссылаются на неё: в записях ссылка останется, из карты точка пропадёт.`
+      : `Удалить точку «${card.displayLabel}»?`;
     if (!window.confirm(question)) return;
     setBusy(true);
     try {
-      await removeInjectionSite(site.id);
+      await removeInjectionSite(card.site.id);
       await load();
     } finally {
       setBusy(false);
@@ -135,38 +124,43 @@ export default function InjectionMap() {
         ))}
       </div>
 
+      {zoneBoard && (
+        <p className="text-caption text-usnee-text3">
+          {zoneBoard.uses} записей в зоне
+          {lastCard ? ` · последняя: ${lastCard.displayLabel}` : ''}
+        </p>
+      )}
+
       {loading ? (
         <p className="text-body-sm text-usnee-text2">Загрузка…</p>
-      ) : inZone.length === 0 ? (
+      ) : cards.length === 0 ? (
         <Surface className="p-4">
           <p className="text-body-sm text-usnee-text2">В этой зоне точек пока нет.</p>
         </Surface>
       ) : (
         <div className="space-y-2">
-          {inZone.map((site) => {
-            const usage = usages.get(site.id);
-            const state = STATE_TEXT[usage?.state ?? 'never-used'];
-            const name = site.label || siteZoneLabel(site.zoneId);
+          {cards.map((card) => {
+            const state = STATE_TEXT[card.usage.state];
             return (
-              <Surface key={site.id} className="space-y-2 p-3">
+              <Surface key={card.site.id} className="space-y-2 p-3">
                 <div className="flex items-center justify-between gap-2">
-                  {renamingId === site.id ? (
+                  {renamingId === card.site.id ? (
                     <div className="flex min-w-0 flex-1 items-center gap-1">
                       <input
                         autoFocus
                         value={renameDraft}
                         onChange={(event) => setRenameDraft(event.target.value)}
                         onKeyDown={(event) => {
-                          if (event.key === 'Enter') void saveRename(site);
+                          if (event.key === 'Enter') void saveRename(card);
                           if (event.key === 'Escape') setRenamingId(null);
                         }}
                         aria-label="Название точки"
-                        placeholder={siteZoneLabel(site.zoneId)}
+                        placeholder={siteZoneLabel(card.site.zoneId)}
                         className="min-h-9 w-full min-w-0 rounded-md border border-usnee-border bg-usnee-surface2 px-2 text-body-sm text-usnee-text"
                       />
                       <button
                         type="button"
-                        onClick={() => void saveRename(site)}
+                        onClick={() => void saveRename(card)}
                         aria-label="Сохранить название"
                         className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-usnee-text2 hover:bg-usnee-surface2 hover:text-usnee-text"
                       >
@@ -175,19 +169,19 @@ export default function InjectionMap() {
                     </div>
                   ) : (
                     <>
-                      <p className="min-w-0 flex-1 truncate text-body-sm font-semibold text-usnee-text">{name}</p>
+                      <p className="min-w-0 flex-1 truncate text-body-sm font-semibold text-usnee-text">{card.displayLabel}</p>
                       <button
                         type="button"
-                        onClick={() => startRename(site)}
-                        aria-label={`Переименовать ${name}`}
+                        onClick={() => startRename(card)}
+                        aria-label={`Переименовать ${card.displayLabel}`}
                         className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-text"
                       >
                         <Pencil className="h-4 w-4" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => void deleteSite(site)}
-                        aria-label={`Удалить ${name}`}
+                        onClick={() => void deleteSite(card)}
+                        aria-label={`Удалить ${card.displayLabel}`}
                         className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-danger"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -197,8 +191,8 @@ export default function InjectionMap() {
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-caption text-usnee-text3">
-                    {usage?.lastUsedAt
-                      ? `последний раз: ${formatDateTime(usage.lastUsedAt)} · ${usage.uses} записей`
+                    {card.usage.lastUsedAt
+                      ? `последний раз: ${formatDateTime(card.usage.lastUsedAt)} · ${card.usage.uses} записей`
                       : 'ещё не отмечалась в записях'}
                   </p>
                   <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
@@ -213,6 +207,18 @@ export default function InjectionMap() {
         <Plus className="h-4 w-4" aria-hidden="true" />
         Добавить точку в «{siteZoneLabel(zone)}»
       </Button>
+
+      {board && board.orphanUsages.length > 0 && (
+        <Surface className="space-y-1 p-3">
+          <p className="text-caption uppercase text-usnee-text3">Точки вне справочника</p>
+          <p className="text-caption text-usnee-text2">Эти точки удалены, но записи на них ссылаются:</p>
+          {board.orphanUsages.map((usage) => (
+            <p key={usage.siteId} className="text-caption text-usnee-text2">
+              {usage.uses} записей{usage.lastUsedAt ? ` · последний раз ${formatDateTime(usage.lastUsedAt)}` : ''}
+            </p>
+          ))}
+        </Surface>
+      )}
 
       <p className="text-center text-caption text-usnee-text3">
         Состояния считаются по времени с прошлой записи: это арифметика, а не медицинская рекомендация.
