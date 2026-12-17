@@ -270,3 +270,20 @@ describe('restoreFromServer — партии и движения (хвост п.
     expect((await database.getAll('entrySync')).length).toBe(1);
   });
 });
+
+it('does not reintroduce a removed record with an existing sync marker', async () => {
+  const db = await getDB();
+  await db.put('entrySync', { entityId: 'old', operationId: 'removed', revision: 3, state: 'synced' });
+  stubFetch({ entries: [serverRecord('old')] });
+  expect(await restoreFromServer({ config })).toMatchObject({ restored: 0, skipped: 1 });
+  expect(await getEntries()).toEqual([]);
+});
+
+it('cancelling while fetching prevents a late server response from writing', async () => {
+  const controller = new AbortController();
+  stubFetch({ entries: [serverRecord('late')] });
+  const result = restoreFromServer({ config, signal: controller.signal });
+  controller.abort();
+  expect(await result).toMatchObject({ restored: 0 });
+  expect(await getEntries()).toEqual([]);
+});
