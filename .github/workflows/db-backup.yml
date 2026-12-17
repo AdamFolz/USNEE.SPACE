@@ -47,7 +47,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-client
 
-      - name: Dump (custom format, single transaction)
+      - name: Dump (custom format)
         env:
           PGSSLMODE: verify-full
           PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
@@ -55,12 +55,15 @@ jobs:
           mkdir -p out
           stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           echo "stamp=$stamp" >> "$GITHUB_ENV"
+          # Без --single-transaction: pg_dump 18 (postgresql-client на ubuntu-latest) удалил
+          # эту опцию (commit a3e8dc1, «Simplify options in pg_dump and pg_restore»).
+          # Документация 18: «It makes consistent exports even if the database is being
+          # used concurrently» — консистентность даёт snapshot, а не флаг.
           pg_dump "$POSTGRES_URL" \
             --format=custom \
             --compress=6 \
             --no-owner \
             --no-privileges \
-            --single-transaction \
             --file out/usnee-$stamp.dump
           ls -l out
           # пустой дам = база не читается, а не «данных нет»
