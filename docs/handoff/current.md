@@ -1,6 +1,6 @@
 # Handoff
 
-main = `195ad84` (17.12.2026). Карта работ — `docs/handoff/plan.md`, статус решений — `DECISIONS.md`.
+main = `909672a` (17.12.2026). Карта работ — `docs/handoff/plan.md`, статус решений — `DECISIONS.md`.
 
 Фронтенд выложен: `https://usnee.space/` 200, `/landing/` 200, `/privacy/` 200, `/terms/` 200,
 404 на несуществующие пути. CI зелёный. Репо публичный, лицензия UNLICENSED.
@@ -14,12 +14,12 @@ main = `195ad84` (17.12.2026). Карта работ — `docs/handoff/plan.md`,
   PK/FK/CHECK, индексы совпадают.
 - RLS включён на всех 5 таблицах, политик 0 (deny-by-default); anon/authenticated грантов
   на таблицы не имеют, service_role SELECT есть.
-- `init_data_hashes` ОТСУТСТВУЕТ → `0002_init_data_replay.sql` не применён: replay-защита
-  деградирует с логом `replay store unavailable`, подпись проверяется всегда.
-- История миграций: схемы `supabase_migrations` нет вообще; `supabase migration list --remote`
-  → remote пусто для 0001 и 0002.
-- План baseline (ждёт согласования владельца): `supabase migration repair --status applied 0001 --remote`
-  только после подтверждённого соответствия 0001, затем dry-run и применение 0002.
+- `init_data_hashes` ПРИМЕНЕНА 17.12.2026 (`0002_init_data_replay.sql`): 5 колонок, RLS включён,
+  политик 0, индексы `init_data_hashes_pkey` и `idx_init_data_hashes_user_auth` (проверено read-only).
+- История миграций: baseline `0001` через `migration repair --status applied 0001`, затем `db push`
+  применил только `0002`; `migration list --remote` → `0001`/`0002` в колонке Remote.
+- С этой машины db-команды CLI работают только с pooler-URL (`--remote=<url>`): прямой
+  `db.ckikdzchiwrafribkpia.supabase.co` недоступен (IPv6/прокси), pooler — IPv4.
 
 ## Edge Function sync-operations
 
@@ -43,7 +43,6 @@ main = `195ad84` (17.12.2026). Карта работ — `docs/handoff/plan.md`,
 
 ## Блокеры — нужны действия владельца
 
-1. Согласование baseline миграций: `migration repair --status applied 0001 --remote`, затем 0002.
-2. Restore в приложении (UX «Восстановить с сервера») и TTL initData проверяются на телефоне.
-3. BotFather `/setdomain usnee.space` и регистрация команд из `server/bot-commands.mjs`
+1. Restore в приложении (UX «Восстановить с сервера») и TTL initData проверяются на телефоне.
+2. BotFather `/setdomain usnee.space` и регистрация команд из `server/bot-commands.mjs`
    (нужен TELEGRAM_BOT_TOKEN и web.telegram.org).

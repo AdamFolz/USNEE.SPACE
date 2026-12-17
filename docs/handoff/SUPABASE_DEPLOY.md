@@ -9,8 +9,9 @@
 ## Status (17.12.2026, проверено read-only)
 - ✅ Edge Function `sync-operations` задеплоена повторно после фикса маршрутов (version 6, ACTIVE, `verify_jwt=false`);
   GET-маршруты данных отвечают 401 вместо пинга (проверено пробами).
-- ⏸️ `0002_init_data_replay.sql` НЕ применена: `public.init_data_hashes` отсутствует.
-- ⏸️ История миграций пуста: схемы `supabase_migrations` нет; `supabase migration list --remote` → remote пусто.
+- ✅ `0002_init_data_replay.sql` ПРИМЕНЕНА 17.12.2026: `public.init_data_hashes` существует, RLS включён, политик 0.
+- ✅ История миграций: baseline `0001` через `migration repair`, затем `db push` только `0002`.
+- Примечание: на этой машине использовать `--remote=<pooler-url>` (прямой host недоступен: IPv6/прокси).
 
 ## Baseline 0001 (только после согласования с владельцем)
 `0001_sync_schema.sql` в production уже полностью реализована (колонки, типы, defaults,
