@@ -6,15 +6,17 @@ import {
   SITE_ZONES,
   createInjectionSite,
   getSiteBoard,
+  getSiteHistory,
   removeInjectionSite,
   renameInjectionSite,
   siteZoneLabel,
   type SiteBoard,
   type SiteCard,
+  type SiteHistory,
   type SiteState
 } from '../domain/injectionSites';
 import { formatDateTime } from '../utils/date';
-import { Button, InlineNotice, StatusBadge, Surface, TopBar } from '../components/ui';
+import { BottomSheet, Button, InlineNotice, StatusBadge, Surface, TopBar } from '../components/ui';
 
 // Подписи состояний: механический факт интервала, не вердикт (docs/ui-terms.md, запреты 1-2).
 const STATE_TEXT: Record<SiteState, { label: string; tone: 'offline' | 'warning' | 'pending' | 'synced' }> = {
@@ -30,6 +32,9 @@ export default function InjectionMap() {
   const [board, setBoard] = useState<SiteBoard | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [historyCard, setHistoryCard] = useState<SiteCard | null>(null);
+  const [history, setHistory] = useState<SiteHistory | null>(null);
+  const [historyError, setHistoryError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -68,6 +73,17 @@ export default function InjectionMap() {
   const startRename = (card: SiteCard) => {
     setRenamingId(card.site.id);
     setRenameDraft(card.site.label ?? '');
+  };
+
+  const openHistory = async (card: SiteCard) => {
+    setHistoryCard(card);
+    setHistory(null);
+    setHistoryError('');
+    try {
+      setHistory(await getSiteHistory(card.site.id));
+    } catch {
+      setHistoryError('Не удалось прочитать историю точки');
+    }
   };
 
   const saveRename = async (card: SiteCard) => {
@@ -175,7 +191,13 @@ export default function InjectionMap() {
                     </div>
                   ) : (
                     <>
-                      <p className="min-w-0 flex-1 truncate text-body-sm font-semibold text-usnee-text">{card.displayLabel}</p>
+                      <button
+                        type="button"
+                        onClick={() => void openHistory(card)}
+                        className="min-w-0 flex-1 truncate text-left text-body-sm font-semibold text-usnee-text"
+                      >
+                        {card.displayLabel}
+                      </button>
                       <button
                         type="button"
                         onClick={() => startRename(card)}
@@ -229,6 +251,40 @@ export default function InjectionMap() {
       <p className="text-center text-caption text-usnee-text3">
         Состояния считаются по времени с прошлой записи: это арифметика, а не медицинская рекомендация.
       </p>
+
+      <BottomSheet
+        open={Boolean(historyCard)}
+        onClose={() => {
+          setHistoryCard(null);
+          setHistory(null);
+          setHistoryError('');
+        }}
+        title={historyCard?.displayLabel ?? 'Точка'}
+      >
+        {historyError ? (
+          <p className="text-body-sm text-usnee-danger">{historyError}</p>
+        ) : !history ? (
+          <p className="text-body-sm text-usnee-text2">Загрузка…</p>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-caption text-usnee-text2">
+              {history.usage.uses} записей на точке · {history.totalLiveEntries} всего в дневнике
+            </p>
+            {history.entries.length === 0 ? (
+              <p className="text-body-sm text-usnee-text2">Записей с этой точкой нет.</p>
+            ) : (
+              history.entries.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-3 text-body-sm">
+                  <span className="text-usnee-text2">{formatDateTime(item.timestamp)}</span>
+                  <span className="font-semibold tabular-nums text-usnee-text">
+                    {item.dose} {item.doseUnit}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

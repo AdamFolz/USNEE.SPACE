@@ -43,6 +43,14 @@ describe('InjectionMap', () => {
     mockedDelete.mockResolvedValue({ removed: true, entriesStillReferencing: 1 });
   });
 
+  it('opens site history from the site name', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'левое предплечье' }));
+    expect(await screen.findByText('1 записей на точке · 1 всего в дневнике')).toBeInTheDocument();
+    expect(screen.getByText('1 мл')).toBeInTheDocument();
+  });
+
   it('renames a site inline', async () => {
     const user = userEvent.setup();
     renderPage();
