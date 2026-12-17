@@ -1,11 +1,11 @@
-// Локальная проверка примирённой Edge Function (п.1 фазы 1) БЕЗ Supabase: подменяем fetch
-// мини-PostgREST поверх массивов в памяти. Деплой в дашборд недоступен (CLI не установлен,
-// дашборд не залогинен), поэтому это единственная исполняемая проверка маршрутизации, ack-формы,
-// терминальных кодов, TTL 3600, стора реплеев и rate-limit'а.
-//
-// Запуск: deno run --allow-env supabase/functions/sync-operations/function.smoke.ts  (0 = все проверки зелёные)
-// Файл НЕ называется *.test.ts, чтобы его не собирал vitest: он живёт в Deno, а не в Node.
-// (Deno.serve в тесте не поднимается — route() вызывается напрямую синтетическими Request.)
+// Deno smoke: real migration in an ephemeral database, mocked HTTP transport.
+// deno run --allow-env --allow-read supabase/functions/sync-operations/function.smoke.ts
+import { PGlite } from 'npm:@electric-sql/pglite@0.6.3';
+const sql = new PGlite();
+await sql.exec('create role anon; create role authenticated; create role service_role;');
+for (const name of ['0001_sync_schema', '0002_init_data_replay', '0003_atomic_sync']) {
+  await sql.exec((await Deno.readTextFile(new URL(`../../migrations/${name}.sql`, import.meta.url))).replace(/^\uFEFF/, ""));
+}
 Deno.env.set('USNEE_FUNCTION_TEST', '1');
 Deno.env.set('SUPABASE_URL', 'http://local.test');
 Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key');
@@ -20,12 +20,13 @@ const TABLE_NAMES = ['sync_operations', 'entries', 'batches', 'batch_movements',
 let tables: Record<string, Row[]> = {} as Record<string, Row[]>;
 let missingTables = new Set<string>();
 
-function resetTables() {
+async function resetTables() {
+  await sql.exec("truncate sync_operations, entries, batches, batch_movements, profiles");
   tables = {};
   for (const name of TABLE_NAMES) tables[name] = [];
   missingTables = new Set();
 }
-resetTables();
+await resetTables();
 
 const valueAt = (row: Row, column: string): unknown => {
   if (column.includes('->>')) {
@@ -41,6 +42,15 @@ function installFakePostgrest() {
     const table = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? '');
     const method = String(init.method ?? 'GET').toUpperCase();
     const headers = new Headers(init.headers ?? {});
+    if (table === 'apply_sync_operation' && method === 'POST') {
+      const { p_owner, p_op } = JSON.parse(String(init.body));
+      const result = await sql.query<{ack: Row}>('select apply_sync_operation($1,$2) ack', [p_owner, JSON.stringify(p_op)]);
+      for (const name of TABLE_NAMES) {
+        if (name !== 'init_data_hashes') tables[name] = (await sql.query<Row>(`select * from ${name}`)).rows.map(row =>
+          ({ ...row, user_id: Number(row.user_id), received_at: row.received_at?.toISOString() }));
+      }
+      return reply(200, result.rows[0].ack, headers);
+    }
     if (!tables[table] || missingTables.has(table)) {
       return reply(404, { code: '42P01', message: `relation "public.${table}" does not exist`, details: null, hint: null }, headers);
     }
@@ -243,7 +253,7 @@ async function main() {
     const invalid = await response('/api/account', { initData: raw });
     check('account rejects missing, bad or expired data', invalid.status === 401 && !invalid.body.telegramId);
   }
-  resetTables();
+  await resetTables();
   const unsigned = await response('/api/sync/operations', { method: 'POST', initData: null, body: operation('u1') });
   check('POST без initData → 401 MISSING_INIT_DATA в ack-форме',
     unsigned.status === 401 && unsigned.body.errorCode === 'MISSING_INIT_DATA' && unsigned.body.operationId === 'u1'
@@ -260,13 +270,27 @@ async function main() {
   check('initData возрастом 1800 с → accepted', fresh.status === 200 && fresh.body.status === 'accepted', JSON.stringify(fresh.body));
 
   // 4. create + идемпотентность + терминальные коды.
-  resetTables();
+  await resetTables();
   const created = await response('/api/sync/operations', { method: 'POST', initData: await initData(), body: operation('c1') });
   check('create → accepted, revision 1, строки в entries и журнале',
     created.body.status === 'accepted' && created.body.revision === 1
     && tables.entries.length === 1 && tables.sync_operations.length === 1, JSON.stringify(created.body));
   const again = await response('/api/sync/operations', { method: 'POST', initData: await initData(), body: operation('c1') });
   check('тот же operationId → duplicate с той же revision', again.body.status === 'duplicate' && again.body.revision === 1, JSON.stringify(again.body));
+  const wrongOwner = await response('/api/sync/operations', { method: 'POST', initData: await initData(22), body: operation('c1') });
+  check('same operation ID cannot confirm another account', wrongOwner.body.errorCode === 'OWNERSHIP');
+  const altered = await response('/api/sync/operations', { method: 'POST', initData: await initData(), body: operation('c1', { payload: {} }) });
+  check('same operation ID cannot confirm a different payload', altered.body.errorCode === 'MALFORMED_OPERATION');
+  let rolledBack = false;
+  try {
+    await sql.query('select apply_sync_operation($1,$2)', [22, JSON.stringify(operation('fault', {
+      entityType: 'batch-movement', payload: { batchId: 'batch', kind: 'bad' }
+    }))]);
+  } catch (error) {
+    rolledBack = (error as { code?: string }).code === '23514';
+  }
+  check('invalid movement rolls back the ledger', rolledBack &&
+    !(await sql.query("select 1 from sync_operations where operation_id='fault'")).rows.length);
   const otherOp = await response('/api/sync/operations', { method: 'POST', initData: await initData(), body: operation('c2', { entityId: 'e-c1' }) });
   check('create на существующую сущность → 200 conflict ALREADY_EXISTS',
     otherOp.status === 200 && otherOp.body.status === 'conflict' && otherOp.body.errorCode === 'ALREADY_EXISTS', JSON.stringify(otherOp.body));
@@ -312,7 +336,7 @@ async function main() {
   check('неизвестный entityType → 200 rejected MALFORMED_OPERATION', malformed.status === 200 && malformed.body.errorCode === 'MALFORMED_OPERATION', JSON.stringify(malformed.body));
 
   // 8. GET данных: auth обязателен, отдают только своего пользователя, окно offset/limit.
-  resetTables();
+  await resetTables();
   await response('/api/sync/operations', { method: 'POST', initData: await initData(11), body: operation('g1', { entityId: 'own-1', payload: { entryId: 'own-1', substanceId: 'meph', methodId: 'oral', amount: { value: 1, unit: 'мл' }, occurredAt: '2026-12-02T00:00:00.000Z', alone: true } }) });
   await response('/api/sync/operations', { method: 'POST', initData: await initData(11), body: operation('g2', { entityId: 'own-2', payload: { entryId: 'own-2', substanceId: 'meph', methodId: 'oral', amount: { value: 2, unit: 'мл' }, occurredAt: '2026-12-01T00:00:00.000Z', alone: true } }) });
   await response('/api/sync/operations', { method: 'POST', initData: await initData(22), body: operation('g3', { entityId: 'other-1' }) });
@@ -365,7 +389,7 @@ async function main() {
   check('лимит по user_id, не глобальный: чужой пользователь проходит', otherUser.body.status === 'accepted', JSON.stringify(otherUser.body));
 
   // 11. Стор реплеев: переиспользование одного initData разрешено, старый невиданный hash — нет.
-  resetTables();
+  await resetTables();
   const firstUse = await response('/api/sync/operations', { method: 'POST', initData: await initData(77), body: operation('r1') });
   const secondUse = await response('/api/sync/operations', { method: 'POST', initData: await initData(77), body: operation('r2') });
   check('тот же initData во второй операции не считается реплеем',
@@ -385,6 +409,6 @@ async function main() {
   if (failures > 0) throw new Error(`sync-operations smoke: ${failures} провалов`);
 }
 
-await main();
+try { await main(); } finally { await sql.close(); }
 console.log(`sync-operations smoke: ${failures === 0 ? 'все проверки зелёные' : `${failures} провалов`}`);
 if (failures > 0) Deno.exit(1);
