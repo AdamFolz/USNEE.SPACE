@@ -1,3 +1,4 @@
+import { accountKey } from '../integrations/account';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
@@ -99,7 +100,7 @@ export default function Profile() {
 
   // Load clean days from localStorage
   useEffect(() => {
-    const raw = localStorage.getItem('usnee-clean-days');
+    const raw = localStorage.getItem(accountKey('usnee-clean-days'));
     if (raw) {
       try {
         setCleanDays(JSON.parse(raw));
@@ -109,7 +110,7 @@ export default function Profile() {
 
   // Save clean days
   useEffect(() => {
-    localStorage.setItem('usnee-clean-days', JSON.stringify(cleanDays));
+    localStorage.setItem(accountKey('usnee-clean-days'), JSON.stringify(cleanDays));
   }, [cleanDays]);
 
   // Timer countdown

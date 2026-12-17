@@ -1,3 +1,4 @@
+import { accountKey } from '../integrations/account';
 /**
  * Экспорт/импорт данных USNEE — единственный бэкап пользователя.
  *
@@ -24,7 +25,7 @@ export const MAX_IMPORT_ITEMS_PER_STORE = 10_000;
 const MIN_TS = Date.UTC(2000, 0, 1);
 const MAX_TS = Date.now() + 10 * 365 * 24 * 3600 * 1000;
 const MAX_ID_LENGTH = 128;
-const CLEAN_DAYS_KEY = 'usnee-clean-days';
+const CLEAN_DAYS_KEY = accountKey('usnee-clean-days');
 const MAX_CLEAN_DAYS = 3660; // 10 лет дневных отметок
 
 const VALID_SUBSTANCE_IDS = new Set(SUBSTANCES.map((s) => s.id));
@@ -59,7 +60,7 @@ export interface BackupMeta {
 }
 
 export function buildBackupMetaKey(): string {
-  return 'usnee-last-backup-at';
+  return accountKey('usnee-last-backup-at');
 }
 
 export function readBackupMeta(): BackupMeta {

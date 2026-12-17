@@ -1,3 +1,4 @@
+import { accountKey, ownsStorageKey } from '../integrations/account';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import type { BatchMovement } from '../contracts/batch';
 import type { EntrySyncRecord } from '../contracts/persistence';
@@ -44,7 +45,7 @@ let db: IDBPDatabase<USNEEDB> | null = null;
 export async function initDB(): Promise<IDBPDatabase<USNEEDB>> {
   if (db) return db;
   try {
-    db = await openDB<USNEEDB>('usnee-db', SCHEMA_VERSION, {
+    db = await openDB<USNEEDB>(accountKey('usnee-db'), SCHEMA_VERSION, {
     upgrade(database, oldVersion) {
       if (oldVersion < 1) {
         const entries = database.createObjectStore('entries', { keyPath: 'id' });
@@ -554,7 +555,7 @@ export async function resetUserData(options?: { forceWithoutBackup?: boolean }):
   // не должен пережить вайп из-за забытой строки.
   for (let i = localStorage.length - 1; i >= 0; i--) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith('usnee-') || key.startsWith('ph_'))) localStorage.removeItem(key);
+    if (key && ownsStorageKey(key)) localStorage.removeItem(key);
   }
 }
 

@@ -1,3 +1,4 @@
+import { accountKey } from '../integrations/account';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { UserSettings, AppScreen, ConsumptionEntry, TimerState, LastRecordContext } from '../types';
@@ -119,7 +120,7 @@ export const useAppStore = create<AppState>()(
       }
     }),
     {
-      name: 'usnee-app-store',
+      name: accountKey('usnee-app-store'),
       partialize: (state) => ({
         settings: state.settings,
         showOnboarding: state.showOnboarding,
