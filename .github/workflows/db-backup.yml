@@ -71,6 +71,17 @@ jobs:
           if [ "$raw_url" != "$POSTGRES_URL" ]; then
             echo "POSTGRES_URL: user rewritten to postgres.<project-ref> for shared pooler"
           fi
+          # Диагностика формы URL: печатаем только классы/счётчики, не значения.
+          echo "URL scheme: $(printf '%s' "$POSTGRES_URL" | sed -E 's#^(postgres(ql)?)://.*#\1#')"
+          case "$POSTGRES_URL" in
+            postgres://postgres.ckikdzchiwrafribkpia:*|postgresql://postgres.ckikdzchiwrafribkpia:*) echo "URL user: tenant-suffixed";;
+            postgres://postgres:*|postgresql://postgres:*) echo "URL user: bare postgres";;
+            *) echo "URL user: other";;
+          esac
+          echo "URL at-count: $(printf '%s' "$POSTGRES_URL" | tr -cd '@' | wc -c)"
+          echo "URL hash-count: $(printf '%s' "$POSTGRES_URL" | tr -cd '#' | wc -c)"
+          echo "URL question-count: $(printf '%s' "$POSTGRES_URL" | tr -cd '?' | wc -c)"
+          echo "URL space-count: $(printf '%s' "$POSTGRES_URL" | tr -cd ' ' | wc -c)"
           # Без --single-transaction: pg_dump 18 (postgresql-client на ubuntu-latest) удалил
           # эту опцию (commit a3e8dc1, «Simplify options in pg_dump and pg_restore»).
           # Документация 18: «It makes consistent exports even if the database is being
