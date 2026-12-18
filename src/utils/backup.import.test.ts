@@ -251,3 +251,18 @@ it('retains a pending notes update whose payload has no entryId', async () => {
   await runBackupImport(file);
   expect((await (await getDB()).get('outbox', 'update'))?.blocked?.errorCode).toBe('IMPORT_REVIEW');
 });
+
+it('rebases an imported edit while preserving its approval block', async () => {
+  const { acknowledgeOutboxOperation, getDB, resumeBlockedOutboxOperation } = await import('./db');
+  const entry = makeEntry(1);
+  const operation = { entityId: entry.id, entityType: 'entry', baseRevision: 0, attempts: 0 };
+  await runBackupImport(parseBackupImport({ entries: [entry], entriesByStore: { outbox: [
+    { ...operation, operationId: 'create', kind: 'create', createdAt: '2026-11-11T12:00:00Z', payload: { entryId: entry.id } },
+    { ...operation, operationId: 'edit', kind: 'update', createdAt: '2026-11-11T12:01:00Z', payload: { notes: 'edited' } }
+  ] } }));
+  await resumeBlockedOutboxOperation('create');
+  await acknowledgeOutboxOperation({ operationId: 'create', entityId: entry.id, status: 'accepted', revision: 1, serverTime: '2026-11-11T12:02:00Z' });
+  expect(await (await getDB()).get('outbox', 'edit')).toMatchObject({
+    baseRevision: 1, blocked: { errorCode: 'IMPORT_REVIEW' }
+  });
+});

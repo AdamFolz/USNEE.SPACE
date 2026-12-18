@@ -249,7 +249,8 @@ export async function acknowledgeOutboxOperation(acknowledgement: import('../con
       const queued = await outbox.index('by-entity-id').getAll(operation.entityId);
       const next = queued.filter(row => row.entityType === operation.entityType).sort(compareOperations)[0];
       // The next operation has not been sent while this head was pending.
-      if (next && next.attempts === 0 && !next.blocked && next.kind !== 'create' && next.baseRevision < revision) {
+      if (next && next.attempts === 0 && next.kind !== 'create' && next.baseRevision < revision
+        && (!next.blocked || next.blocked.errorCode === 'IMPORT_REVIEW')) {
         await outbox.put({ ...next, baseRevision: revision });
       }
       if (sync && sync.operationId !== operation.operationId && sync.revision < revision) {
