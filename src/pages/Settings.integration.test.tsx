@@ -113,6 +113,10 @@ describe('Settings × db: удалить → восстановить (реал�
     ] })));
     await addEntry(makeEntry('already-on-server'));
     await addEntry(makeEntry('local-before-sync'));
+    await addEntry(makeEntry('explicitly-local'));
+    await (await getDB()).put('entrySync', {
+      entityId: 'explicitly-local', operationId: 'local-copy', state: 'local-only', revision: 0
+    });
     expect(await getOutboxOperations()).toEqual([]);
     await prepareFirstSync({ apiBaseUrl: 'https://api.example.test', initData: 'fixture' }, new AbortController().signal);
     expect(await getOutboxOperations()).toMatchObject([{ entityId: 'local-before-sync', kind: 'create', baseRevision: 0 }]);

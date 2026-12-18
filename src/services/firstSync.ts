@@ -9,7 +9,7 @@ import { listServerEntries } from './restoreSync';
 function eligibleEntries(entries: ConsumptionEntry[], sync: EntrySyncRecord[], queue: OutboxOperation[], serverIds: ReadonlySet<string>) {
   const excluded = new Set(serverIds);
   for (const row of sync) {
-    if (row.revision > 0 || row.state === 'synced') excluded.add(row.entityId);
+    if (row.revision > 0 || row.state === 'synced' || row.state === 'local-only') excluded.add(row.entityId);
   }
   for (const operation of queue) {
     if (operation.entityType === 'entry' && (operation.blocked || operation.attempts > 0)) excluded.add(operation.entityId);
