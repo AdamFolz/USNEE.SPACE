@@ -8,8 +8,6 @@ import { hashPin, verifyPin, encryptData, decryptData } from '../utils/crypto';
 import { buildBackupExport, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
 import { SUBSTANCES } from '../constants/substances';
 import { AUTH_ERROR_CODES, getSyncTransportConfig } from '../services/outboxSync';
-import { restoreFromServer } from '../services/restoreSync';
-import { finalizeFirstSync, previewFirstSync, type FirstSyncPreview } from '../services/firstSync';
 import {
   UserRound,
   CloudUpload,
@@ -54,61 +52,7 @@ export default function Settings() {
   const [wipeBackupRefreshKey, setWipeBackupRefreshKey] = useState(0);
   const [blockedOps, setBlockedOps] = useState<{ operation: import('../contracts/sync').OutboxOperation; entryName: string }[]>([]);
   const [divergedCount, setDivergedCount] = useState(0);
-  const [restoring, setRestoring] = useState(false);
   const [syncAuthErrorCode, setSyncAuthErrorCode] = useState<string | null>(null);
-  const [firstSync, setFirstSync] = useState<FirstSyncPreview | null>(null);
-  const [firstSyncBusy, setFirstSyncBusy] = useState(false);
-  const [firstSyncError, setFirstSyncError] = useState(false);
-  const [firstSyncRestored, setFirstSyncRestored] = useState(false);
-
-  const finishFirstSync = async (preview: FirstSyncPreview, upload: boolean, restore: boolean) => {
-    await finalizeFirstSync(preview, upload);
-    updateSettings({ syncReconciled: true, syncConsent: true, syncRestoreConsent: restore });
-    setFirstSync(null);
-  };
-
-  const handleSyncToggle = async (enabled: boolean) => {
-    if (!enabled || settings.syncReconciled) {
-      updateSettings({ syncConsent: enabled });
-      return;
-    }
-    const config = getSyncTransportConfig();
-    if (!config) return;
-    setFirstSyncBusy(true);
-    setFirstSyncError(false);
-    try {
-      const preview = await previewFirstSync(config);
-      if (preview.localCount || preview.serverCount) setFirstSync(preview);
-      else await finishFirstSync(preview, false, true);
-    } catch {
-      setFirstSyncError(true);
-    } finally {
-      setFirstSyncBusy(false);
-    }
-  };
-
-  const handleFirstSyncChoice = async (choice: 'restore' | 'send' | 'keep') => {
-    if (!firstSync) return;
-    setFirstSyncBusy(true);
-    setFirstSyncError(false);
-    try {
-      if (choice === 'restore') {
-        const config = getSyncTransportConfig();
-        if (!config || (await restoreFromServer({ config })).status !== 'ok') throw new Error('RESTORE_FAILED');
-        await refreshEntries();
-        setFirstSyncRestored(true);
-        if (firstSync.localCount) setFirstSync(await previewFirstSync(config));
-        else await finishFirstSync(firstSync, false, true);
-      } else {
-        await finishFirstSync(firstSync, choice === 'send', firstSyncRestored || firstSync.serverCount === 0);
-      }
-    } catch {
-      setFirstSync(null);
-      setFirstSyncError(true);
-    } finally {
-      setFirstSyncBusy(false);
-    }
-  };
 
   useEffect(() => {
     const onExpired = (event: Event) => {
@@ -375,66 +319,19 @@ export default function Settings() {
               type="checkbox"
               className="h-5 w-5 accent-[var(--usnee-brand,#6C7CFF)]"
               checked={settings.syncConsent === true}
-              disabled={firstSyncBusy}
-              onChange={(event) => void handleSyncToggle(event.target.checked)}
+              onChange={(event) => updateSettings({ syncConsent: event.target.checked })}
             />
           </label>
         )}
-        {firstSyncError && <p role="alert" className="mt-2 text-body-sm">Сверку не удалось завершить. Попробуй включить синхронизацию ещё раз.</p>}
-        {firstSync && (
-          <div className="mt-3 space-y-3 border-t border-usnee-surface2 pt-3">
-            <p className="text-body-sm">На сервере: {firstSync.serverCount}. На устройстве: {firstSync.localCount}. К отправке: {firstSync.uploadIds.length}.</p>
-            <div className="flex flex-wrap gap-2">
-              {firstSync.serverCount > 0 && !firstSyncRestored && (
-                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('restore')}>Дополнить с сервера</Button>
-              )}
-              {firstSync.uploadIds.length > 0 && (
-                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('send')}>Отправить {firstSync.uploadIds.length}</Button>
-              )}
-              {firstSync.localCount > 0 && (
-                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('keep')}>Оставить локальные</Button>
-              )}
-            </div>
-          </div>
-        )}
-        {syncConfig && settings.syncConsent === true && settings.syncRestoreConsent !== false && (
+        {syncConfig && settings.syncConsent === true && (
           <p className="mt-2 text-caption text-usnee-text3">
-            Недостающие записи загружаются при включении, запуске и возвращении сети. Правки на другом устройстве не заменяют местные записи.
+            Записи отправляются автоматически. Недостающие записи загружаются при открытии приложения, возвращении сети и пока приложение открыто. Правки на другом устройстве не заменяют местные записи.
           </p>
         )}
         {syncConfig && settings.syncConsent === true && (
           <p className="mt-2 text-caption text-usnee-text2">
             На сервер в EU отправляются записи дневника, связанные с Telegram-аккаунтом. Отзыв согласия останавливает новые отправки, уже переданные записи остаются на сервере. Партии и другие данные пока не синхронизируются. PIN на сервер не передаётся.
           </p>
-        )}
-        {syncConfig && settings.syncConsent === true && (
-          <div className="mt-3 border-t border-usnee-surface2 pt-3">
-            <button
-              type="button"
-              disabled={restoring}
-              onClick={async () => {
-                setRestoring(true);
-                const result = await restoreFromServer();
-                setRestoring(false);
-                if (result.status !== 'ok') {
-                  window.alert('С сервера забрать не удалось: локально ничего не изменилось. Попробуй позже.');
-                  return;
-                }
-                updateSettings({ syncRestoreConsent: true });
-                await refreshEntries();
-                window.alert(result.restored > 0
-                  ? `Восстановлено ${formatCountRu(result.restored, DIVERGED_COUNT_FORMS)} — это записи, которых не было на этом устройстве. Существующие не изменены.`
-                  : 'Новых записей на сервере нет. Локально ничего не изменилось.');
-              }}
-              className="big-tap flex w-full items-center justify-center gap-2 rounded-lg border border-usnee-border bg-usnee-surface2 py-3 text-sm font-semibold text-usnee-text active:scale-95 disabled:opacity-50"
-            >
-              <Download className="h-4 w-4" />
-              {restoring ? 'Восстановление…' : 'Восстановить с сервера'}
-            </button>
-            <p className="mt-2 text-caption text-usnee-text3">
-              Добавляются только записи, которых нет на этом устройстве. Локальные записи не перезаписываются, удалённые на сервере не восстанавливаются.
-            </p>
-          </div>
         )}
         {syncConfig && settings.syncConsent === true && divergedCount > 0 && (
           <p className="mt-2 text-caption text-usnee-text3">

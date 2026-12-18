@@ -4,7 +4,7 @@ import { openTelegramAccount } from '../integrations/account';
 import { Button } from './ui/Button';
 import { InlineNotice } from './ui/InlineNotice';
 
-export function AccountGate({ start }: { start: () => Promise<void> }) {
+export function AccountGate({ start }: { start: (telegramSync: boolean) => Promise<void> }) {
   const [busy, setBusy] = useState<'telegram' | 'local' | null>(null);
   const [error, setError] = useState<'session' | 'network' | null>(null);
 
@@ -14,7 +14,7 @@ export function AccountGate({ start }: { start: () => Promise<void> }) {
     setBusy(mode);
     try {
       if (mode === 'telegram') await openTelegramAccount();
-      await start();
+      await start(mode === 'telegram');
     } catch (reason) {
       setError(reason instanceof Error && reason.message === 'Invalid Telegram session' ? 'session' : 'network');
       setBusy(null);
@@ -31,7 +31,7 @@ export function AccountGate({ start }: { start: () => Promise<void> }) {
         <section className="space-y-4" aria-labelledby="account-title">
           <h1 id="account-title" className="display text-4xl leading-tight">Твой дневник<br />в Telegram</h1>
           <p className="text-body-sm text-usnee-text2">
-            Для входа сервер проверит данные запуска Telegram. Синхронизацию записей можно включить в настройках.
+            При первом входе через Telegram записи этого аккаунта будут автоматически синхронизироваться с сервером в ЕС. Отключить синхронизацию можно в настройках.
           </p>
           {error && (
             <InlineNotice tone="danger" title={error === 'session' ? 'Telegram не подтвердил вход' : 'Сервис входа недоступен'}>

@@ -26,8 +26,24 @@ import { initTelegramMiniApp, getTelegramStartParam, startParamToPath, subscribe
 import { setAnalyticsConsent, trackEvent } from './integrations/analytics';
 import { useAccountRestore } from './hooks/useAccountRestore';
 import { useOutboxSync } from './hooks/useOutboxSync';
+import { getSyncTransportConfig } from './services/outboxSync';
+import { prepareFirstSync } from './services/firstSync';
 
-function App() {
+async function prepareAccountSync(signal: AbortSignal) {
+  const { settings } = useAppStore.getState();
+  if (signal.aborted || settings.syncConsent !== true) return false;
+  if (!settings.syncReconciled) {
+    const config = getSyncTransportConfig();
+    if (!config) return false;
+    await prepareFirstSync(config, signal);
+    const state = useAppStore.getState();
+    if (signal.aborted || state.settings.syncConsent !== true) return false;
+    state.updateSettings({ syncReconciled: true });
+  }
+  return true;
+}
+
+function App({ telegramSync = false }: { telegramSync?: boolean }) {
   const [dbReady, setDbReady] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
   const unlocked = useAppStore((s) => s.unlocked);
@@ -35,10 +51,17 @@ function App() {
   const settings = useAppStore((s) => s.settings);
   const showOnboarding = useAppStore((s) => s.showOnboarding);
   const dismissOnboarding = useAppStore((s) => s.dismissOnboarding);
-  const syncEnabled = dbReady && settings.onboardingCompleted === true && !showOnboarding
+  const syncEnabled = telegramSync && dbReady && settings.onboardingCompleted === true && !showOnboarding
     && settings.syncConsent === true && (!settings.pinHash || unlocked);
-  useOutboxSync(syncEnabled);
-  useAccountRestore(syncEnabled && settings.syncRestoreConsent !== false);
+  useOutboxSync(syncEnabled, prepareAccountSync);
+  useAccountRestore(syncEnabled && settings.syncReconciled === true);
+
+  useEffect(() => {
+    const state = useAppStore.getState();
+    if (telegramSync && state.settings.syncConsent === undefined) {
+      state.updateSettings({ syncConsent: true });
+    }
+  }, [telegramSync]);
 
   useEffect(() => {
     setAnalyticsConsent(settings.analyticsConsent === true);

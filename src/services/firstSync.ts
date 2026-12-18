@@ -6,17 +6,10 @@ import { createUuid } from '../utils/ids';
 import type { SyncTransportConfig } from './outboxSync';
 import { listServerEntries } from './restoreSync';
 
-export interface FirstSyncPreview {
-  localCount: number;
-  serverCount: number;
-  serverIds: ReadonlySet<string>;
-  uploadIds: readonly string[];
-}
-
 function eligibleEntries(entries: ConsumptionEntry[], sync: EntrySyncRecord[], queue: OutboxOperation[], serverIds: ReadonlySet<string>) {
   const excluded = new Set(serverIds);
   for (const row of sync) {
-    if (row.revision > 0 || row.state === 'synced') excluded.add(row.entityId);
+    if (row.revision > 0 || row.state === 'synced' || row.state === 'local-only') excluded.add(row.entityId);
   }
   for (const operation of queue) {
     if (operation.entityType === 'entry' && (operation.blocked || operation.attempts > 0)) excluded.add(operation.entityId);
@@ -24,34 +17,19 @@ function eligibleEntries(entries: ConsumptionEntry[], sync: EntrySyncRecord[], q
   return entries.filter(entry => !entry.reversedAt && Number.isFinite(new Date(entry.timestamp).getTime()) && !excluded.has(entry.id));
 }
 
-export async function previewFirstSync(config: SyncTransportConfig): Promise<FirstSyncPreview> {
-  const server = await listServerEntries(config);
+export async function prepareFirstSync(config: SyncTransportConfig, signal: AbortSignal): Promise<void> {
+  const server = await listServerEntries(config, undefined, signal);
   const serverIds = new Set(server.map(entry => entry.entryId));
-  const tx = (await getDB()).transaction(['entries', 'entrySync', 'outbox']);
-  const [entries, sync, queue] = await Promise.all([
-    tx.objectStore('entries').getAll(), tx.objectStore('entrySync').getAll(), tx.objectStore('outbox').getAll()
-  ]);
-  await tx.done;
-  return {
-    localCount: entries.filter(entry => !entry.reversedAt).length,
-    serverCount: server.filter(entry => !entry.deleted).length,
-    serverIds,
-    uploadIds: eligibleEntries(entries, sync, queue, serverIds).map(entry => entry.id)
-  };
-}
-
-export async function finalizeFirstSync(preview: FirstSyncPreview, upload: boolean): Promise<void> {
-  const approvedIds = new Set(upload ? preview.uploadIds : []);
-  const tx = (await getDB()).transaction(['entries', 'entrySync', 'outbox'], 'readwrite');
+  const database = await getDB();
+  signal.throwIfAborted();
+  const tx = database.transaction(['entries', 'entrySync', 'outbox'], 'readwrite');
   void tx.done.catch(() => undefined);
   const outbox = tx.objectStore('outbox');
   const syncStore = tx.objectStore('entrySync');
   const [entries, sync, queue] = await Promise.all([tx.objectStore('entries').getAll(), syncStore.getAll(), outbox.getAll()]);
-  const approvedEntries = eligibleEntries(entries, sync, queue, preview.serverIds).filter(entry => approvedIds.has(entry.id));
-  if (approvedEntries.length !== approvedIds.size) {
-    await tx.done;
-    throw new Error('FIRST_SYNC_PREVIEW_CHANGED');
-  }
+  signal.throwIfAborted();
+  const approvedEntries = eligibleEntries(entries, sync, queue, serverIds);
+  const approvedIds = new Set(approvedEntries.map(entry => entry.id));
 
   const blockedAt = new Date().toISOString();
   const syncById = new Map(sync.map(row => [row.entityId, row]));
@@ -62,7 +40,7 @@ export async function finalizeFirstSync(preview: FirstSyncPreview, upload: boole
       operations.push(operation);
       pending.set(operation.entityId, operations);
     } else if (!operation.blocked) {
-      const errorCode = operation.kind === 'create' && operation.entityType === 'entry' && preview.serverIds.has(operation.entityId)
+      const errorCode = operation.kind === 'create' && operation.entityType === 'entry' && serverIds.has(operation.entityId)
         ? 'ALREADY_EXISTS' : 'SYNC_REVIEW';
       await outbox.put({ ...operation, blocked: { errorCode, blockedAt } });
       const current = operation.entityType === 'entry' ? syncById.get(operation.entityId) : undefined;

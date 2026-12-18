@@ -1,10 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { AccountGate } from './AccountGate';
 import { openTelegramAccount } from '../integrations/account';
 
 vi.mock('../integrations/account', () => ({ openTelegramAccount: vi.fn() }));
+
+beforeEach(() => vi.mocked(openTelegramAccount).mockReset());
 
 it('keeps the local diary accessible after a network error', async () => {
   const start = vi.fn();
@@ -15,6 +17,17 @@ it('keeps the local diary accessible after a network error', async () => {
   expect(start).not.toHaveBeenCalled();
   await userEvent.click(screen.getByText('Открыть локально'));
   expect(start).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledWith(false);
+});
+
+it('starts Telegram sync only after explicit entry and successful verification', async () => {
+  const start = vi.fn();
+  vi.mocked(openTelegramAccount).mockResolvedValueOnce(undefined);
+  render(<AccountGate start={start} />);
+  expect(openTelegramAccount).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText('Войти через Telegram'));
+  expect(start).toHaveBeenCalledWith(true);
 });
 
 it('explains how to reopen a rejected session', async () => {
