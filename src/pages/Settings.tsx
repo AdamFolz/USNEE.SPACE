@@ -9,6 +9,7 @@ import { buildBackupExport, parseBackupImport, runBackupImport, formatImportRepo
 import { SUBSTANCES } from '../constants/substances';
 import { AUTH_ERROR_CODES, getSyncTransportConfig } from '../services/outboxSync';
 import { restoreFromServer } from '../services/restoreSync';
+import { finalizeFirstSync, previewFirstSync, type FirstSyncPreview } from '../services/firstSync';
 import {
   UserRound,
   CloudUpload,
@@ -55,6 +56,59 @@ export default function Settings() {
   const [divergedCount, setDivergedCount] = useState(0);
   const [restoring, setRestoring] = useState(false);
   const [syncAuthErrorCode, setSyncAuthErrorCode] = useState<string | null>(null);
+  const [firstSync, setFirstSync] = useState<FirstSyncPreview | null>(null);
+  const [firstSyncBusy, setFirstSyncBusy] = useState(false);
+  const [firstSyncError, setFirstSyncError] = useState(false);
+  const [firstSyncRestored, setFirstSyncRestored] = useState(false);
+
+  const finishFirstSync = async (preview: FirstSyncPreview, upload: boolean, restore: boolean) => {
+    await finalizeFirstSync(preview, upload);
+    updateSettings({ syncReconciled: true, syncConsent: true, syncRestoreConsent: restore });
+    setFirstSync(null);
+  };
+
+  const handleSyncToggle = async (enabled: boolean) => {
+    if (!enabled || settings.syncReconciled) {
+      updateSettings({ syncConsent: enabled });
+      return;
+    }
+    const config = getSyncTransportConfig();
+    if (!config) return;
+    setFirstSyncBusy(true);
+    setFirstSyncError(false);
+    try {
+      const preview = await previewFirstSync(config);
+      if (preview.localCount || preview.serverCount) setFirstSync(preview);
+      else await finishFirstSync(preview, false, true);
+    } catch {
+      setFirstSyncError(true);
+    } finally {
+      setFirstSyncBusy(false);
+    }
+  };
+
+  const handleFirstSyncChoice = async (choice: 'restore' | 'send' | 'keep') => {
+    if (!firstSync) return;
+    setFirstSyncBusy(true);
+    setFirstSyncError(false);
+    try {
+      if (choice === 'restore') {
+        const config = getSyncTransportConfig();
+        if (!config || (await restoreFromServer({ config })).status !== 'ok') throw new Error('RESTORE_FAILED');
+        await refreshEntries();
+        setFirstSyncRestored(true);
+        if (firstSync.localCount) setFirstSync(await previewFirstSync(config));
+        else await finishFirstSync(firstSync, false, true);
+      } else {
+        await finishFirstSync(firstSync, choice === 'send', firstSyncRestored || firstSync.serverCount === 0);
+      }
+    } catch {
+      setFirstSync(null);
+      setFirstSyncError(true);
+    } finally {
+      setFirstSyncBusy(false);
+    }
+  };
 
   useEffect(() => {
     const onExpired = (event: Event) => {
@@ -321,11 +375,29 @@ export default function Settings() {
               type="checkbox"
               className="h-5 w-5 accent-[var(--usnee-brand,#6C7CFF)]"
               checked={settings.syncConsent === true}
-              onChange={(event) => updateSettings({ syncConsent: event.target.checked })}
+              disabled={firstSyncBusy}
+              onChange={(event) => void handleSyncToggle(event.target.checked)}
             />
           </label>
         )}
-        {syncConfig && settings.syncConsent === true && (
+        {firstSyncError && <p role="alert" className="mt-2 text-body-sm">Сверку не удалось завершить. Попробуй включить синхронизацию ещё раз.</p>}
+        {firstSync && (
+          <div className="mt-3 space-y-3 border-t border-usnee-surface2 pt-3">
+            <p className="text-body-sm">На сервере: {firstSync.serverCount}. На устройстве: {firstSync.localCount}. К отправке: {firstSync.uploadIds.length}.</p>
+            <div className="flex flex-wrap gap-2">
+              {firstSync.serverCount > 0 && !firstSyncRestored && (
+                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('restore')}>Дополнить с сервера</Button>
+              )}
+              {firstSync.uploadIds.length > 0 && (
+                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('send')}>Отправить {firstSync.uploadIds.length}</Button>
+              )}
+              {firstSync.localCount > 0 && (
+                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('keep')}>Оставить локальные</Button>
+              )}
+            </div>
+          </div>
+        )}
+        {syncConfig && settings.syncConsent === true && settings.syncRestoreConsent !== false && (
           <p className="mt-2 text-caption text-usnee-text3">
             Недостающие записи загружаются при включении, запуске и возвращении сети. Правки на другом устройстве не заменяют местные записи.
           </p>
@@ -348,6 +420,7 @@ export default function Settings() {
                   window.alert('С сервера забрать не удалось: локально ничего не изменилось. Попробуй позже.');
                   return;
                 }
+                updateSettings({ syncRestoreConsent: true });
                 await refreshEntries();
                 window.alert(result.restored > 0
                   ? `Восстановлено ${formatCountRu(result.restored, DIVERGED_COUNT_FORMS)} — это записи, которых не было на этом устройстве. Существующие не изменены.`
@@ -382,7 +455,9 @@ export default function Settings() {
                 <p className="mt-0.5 text-caption text-usnee-text2">
                   {operation.blocked?.errorCode === 'IMPORT_REVIEW'
                     ? 'Операция из копии. Проверь аккаунт Telegram и источник файла перед отправкой.'
-                    : `Сервер отклонил изменение (${operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.`}
+                    : operation.blocked?.errorCode === 'SYNC_REVIEW'
+                      ? 'Изменение осталось на устройстве после сверки.'
+                      : `Сервер отклонил изменение (${operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.`}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {/* В blocked попадают только терминальные ack'и сервера (rejected/conflict):
@@ -394,7 +469,7 @@ export default function Settings() {
                       onClick={() => void handleResumeBlocked(operation.operationId)}
                       className="min-h-11 rounded-lg border border-usnee-border bg-usnee-surface px-4 text-body-sm font-bold text-usnee-text transition-colors hover:border-usnee-borderStrong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
                     >
-                      {operation.blocked?.errorCode === 'IMPORT_REVIEW' ? 'Отправить в текущий аккаунт' : 'Повторить'}
+                      {['IMPORT_REVIEW', 'SYNC_REVIEW'].includes(operation.blocked?.errorCode ?? '') ? 'Отправить в текущий аккаунт' : 'Повторить'}
                     </button>
                   )}
                   <button

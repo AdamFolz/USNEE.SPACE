@@ -38,7 +38,7 @@ function App() {
   const syncEnabled = dbReady && settings.onboardingCompleted === true && !showOnboarding
     && settings.syncConsent === true && (!settings.pinHash || unlocked);
   useOutboxSync(syncEnabled);
-  useAccountRestore(syncEnabled);
+  useAccountRestore(syncEnabled && settings.syncRestoreConsent !== false);
 
   useEffect(() => {
     setAnalyticsConsent(settings.analyticsConsent === true);
