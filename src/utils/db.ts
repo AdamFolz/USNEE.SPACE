@@ -250,7 +250,7 @@ export async function acknowledgeOutboxOperation(acknowledgement: import('../con
       const next = queued.filter(row => row.entityType === operation.entityType).sort(compareOperations)[0];
       // The next operation has not been sent while this head was pending.
       if (next && next.attempts === 0 && next.kind !== 'create' && next.baseRevision < revision
-        && (!next.blocked || next.blocked.errorCode === 'IMPORT_REVIEW')) {
+        && (!next.blocked || ['IMPORT_REVIEW', 'SYNC_REVIEW'].includes(next.blocked.errorCode))) {
         await outbox.put({ ...next, baseRevision: revision });
       }
       if (sync && sync.operationId !== operation.operationId && sync.revision < revision) {

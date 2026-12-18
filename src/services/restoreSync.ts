@@ -40,6 +40,10 @@ async function fetchAll<T>(config: SyncTransportConfig, route: string, key: stri
   }
 }
 
+export function listServerEntries(config: SyncTransportConfig, pageSize = SERVER_PAGE, signal?: AbortSignal) {
+  return fetchAll<ServerEntryRecord>(config, '/api/sync/entries', 'entries', pageSize, signal);
+}
+
 // Payload create-операции → локальная запись. Поля, которые на сервер не уезжали
 // (methodDetails, trigger, геолокация), восстановлены быть не могут — пустуют осознанно.
 function toEntry(record: ServerEntryRecord, knownSiteIds: ReadonlySet<string>): ConsumptionEntry | null {
@@ -116,7 +120,7 @@ export async function restoreFromServer(options: { config?: SyncTransportConfig 
   let movementRecords: ServerMovementRecord[];
   try {
     [records, batchRecords, movementRecords] = await Promise.all([
-      fetchAll<ServerEntryRecord>(config, '/api/sync/entries', 'entries', pageSize, options.signal),
+      listServerEntries(config, pageSize, options.signal),
       fetchAll<ServerBatchRecord>(config, '/api/sync/batches', 'batches', pageSize, options.signal),
       fetchAll<ServerMovementRecord>(config, '/api/sync/batch-movements', 'batchMovements', pageSize, options.signal)
     ]);
