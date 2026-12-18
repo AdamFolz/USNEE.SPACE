@@ -40,6 +40,12 @@ export async function previewFirstSync(config: SyncTransportConfig): Promise<Fir
   };
 }
 
+export async function prepareFirstSync(config: SyncTransportConfig, signal: AbortSignal): Promise<void> {
+  const preview = await previewFirstSync(config);
+  signal.throwIfAborted();
+  await finalizeFirstSync(preview, true);
+}
+
 export async function finalizeFirstSync(preview: FirstSyncPreview, upload: boolean): Promise<void> {
   const approvedIds = new Set(upload ? preview.uploadIds : []);
   const tx = (await getDB()).transaction(['entries', 'entrySync', 'outbox'], 'readwrite');

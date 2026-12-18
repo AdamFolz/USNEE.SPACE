@@ -43,6 +43,19 @@ describe('useOutboxSync', () => {
     expect(options.signal?.aborted).toBe(false);
   });
 
+  it('retries automatic preparation before sending any queued entries', async () => {
+    const { useOutboxSync } = await import('./useOutboxSync');
+    const prepare = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(true);
+    renderHook(() => useOutboxSync(true, prepare));
+    await act(async () => {});
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(flushEntryOutboxMock).not.toHaveBeenCalled();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(flushEntryOutboxMock).toHaveBeenCalledOnce();
+  });
+
   it('aborts the transport on unmount so the in-flight fetch dies with the component', async () => {
     const { useOutboxSync } = await import('./useOutboxSync');
     const { unmount } = renderHook(() => useOutboxSync(true));

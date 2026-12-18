@@ -23,11 +23,18 @@ export function useAccountRestore(enabled: boolean) {
         running = false;
       }
     };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void pull();
+    };
+    const interval = window.setInterval(onVisible, 60_000);
     void pull();
     window.addEventListener('online', pull);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       controller.abort();
+      window.clearInterval(interval);
       window.removeEventListener('online', pull);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [enabled]);
 }

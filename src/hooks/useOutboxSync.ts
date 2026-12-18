@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { flushEntryOutbox } from '../services/outboxSync';
 
-export function useOutboxSync(enabled: boolean): void {
+export function useOutboxSync(enabled: boolean, prepare?: (signal: AbortSignal) => Promise<boolean>): void {
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -10,8 +10,14 @@ export function useOutboxSync(enabled: boolean): void {
     const flush = async () => {
       if (controller.signal.aborted || running || !navigator.onLine) return;
       running = true;
-      try { await flushEntryOutbox({ signal: controller.signal }); }
-      finally { running = false; }
+      try {
+        if (prepare && !(await prepare(controller.signal))) return;
+        if (!controller.signal.aborted) await flushEntryOutbox({ signal: controller.signal });
+      } catch {
+        // The next scheduled flush retries local or network failures.
+      } finally {
+        running = false;
+      }
     };
     const onOnline = () => { void flush(); };
     const onVisibility = () => { if (document.visibilityState === 'visible') void flush(); };
@@ -29,5 +35,5 @@ export function useOutboxSync(enabled: boolean): void {
       window.removeEventListener('usnee:outbox-changed', onOutboxChanged);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [enabled]);
+  }, [enabled, prepare]);
 }
