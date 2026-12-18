@@ -1,3 +1,4 @@
+import { accountKey } from '../integrations/account';
 // Черновики форм — sessionStorage (дорожка L2, 03.12.2026).
 //
 // Обновление PWA откладывается, пока у формы есть несохранённый черновик; чтобы
@@ -29,7 +30,7 @@ export function saveFormDraft(id: string, data: unknown): void {
   const store = storage();
   if (!store) return;
   try {
-    store.setItem(DRAFT_PREFIX + id, JSON.stringify({ ts: Date.now(), data } satisfies DraftEnvelope));
+    store.setItem(accountKey(DRAFT_PREFIX) + id, JSON.stringify({ ts: Date.now(), data } satisfies DraftEnvelope));
   } catch {
     /* квота — не критично, обновимся без черновика */
   }
@@ -39,22 +40,22 @@ export function loadFormDraft<T>(id: string): T | null {
   const store = storage();
   if (!store) return null;
   try {
-    const raw = store.getItem(DRAFT_PREFIX + id);
+    const raw = store.getItem(accountKey(DRAFT_PREFIX) + id);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DraftEnvelope;
     if (!parsed || typeof parsed.ts !== 'number' || Date.now() - parsed.ts > DRAFT_TTL_MS) {
-      store.removeItem(DRAFT_PREFIX + id);
+      store.removeItem(accountKey(DRAFT_PREFIX) + id);
       return null;
     }
     return parsed.data as T;
   } catch {
-    store.removeItem(DRAFT_PREFIX + id);
+    store.removeItem(accountKey(DRAFT_PREFIX) + id);
     return null;
   }
 }
 
 export function clearFormDraft(id: string): void {
-  storage()?.removeItem(DRAFT_PREFIX + id);
+  storage()?.removeItem(accountKey(DRAFT_PREFIX) + id);
 }
 
 /** Есть ли хоть один живой черновик — по нему гейтится перезагрузка. */
@@ -63,7 +64,7 @@ export function hasDraftEntries(): boolean {
   if (!store) return false;
   for (let i = 0; i < store.length; i += 1) {
     const key = store.key(i);
-    if (!key || !key.startsWith(DRAFT_PREFIX) || !store.getItem(key)) continue;
+    if (!key || !key.startsWith(accountKey(DRAFT_PREFIX)) || !store.getItem(key)) continue;
     try {
       const parsed = JSON.parse(store.getItem(key) as string) as DraftEnvelope;
       if (parsed && typeof parsed.ts === 'number' && Date.now() - parsed.ts <= DRAFT_TTL_MS) return true;

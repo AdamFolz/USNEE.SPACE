@@ -25,11 +25,11 @@ export interface ServerMovementRecord {
   deltaMassMg?: number | null; deltaVolumeMl?: number | null; revision: number; createdAt: string;
 }
 
-async function fetchAll<T>(config: SyncTransportConfig, route: string, key: string, pageSize: number): Promise<T[]> {
+async function fetchAll<T>(config: SyncTransportConfig, route: string, key: string, pageSize: number, signal?: AbortSignal): Promise<T[]> {
   const all: T[] = [];
   for (let offset = 0; ; offset += pageSize) {
     const response = await fetch(`${config.apiBaseUrl}${route}?offset=${offset}&limit=${pageSize}`, {
-      headers: { 'X-Telegram-Init-Data': config.initData }
+      headers: { 'X-Telegram-Init-Data': config.initData }, signal, cache: 'no-store', redirect: 'error'
     });
     if (!response.ok) throw new Error(`HTTP_${response.status}`);
     const body = await response.json().catch(() => null) as Record<string, unknown> | null;
@@ -38,6 +38,10 @@ async function fetchAll<T>(config: SyncTransportConfig, route: string, key: stri
     all.push(...(page as T[]));
     if (page.length < pageSize) return all;
   }
+}
+
+export function listServerEntries(config: SyncTransportConfig, pageSize = SERVER_PAGE, signal?: AbortSignal) {
+  return fetchAll<ServerEntryRecord>(config, '/api/sync/entries', 'entries', pageSize, signal);
 }
 
 // Payload create-операции → локальная запись. Поля, которые на сервер не уезжали
@@ -106,18 +110,19 @@ function toMovement(record: ServerMovementRecord): BatchMovement | null {
  * партии ведёт outbox-транзакция, чужое движение рассинхронизировало бы поле и ledger.
  * Всё пишется в одной readwrite-транзакции: сбой на любой — откат целиком.
  */
-export async function restoreFromServer(options: { config?: SyncTransportConfig | null; pageSize?: number } = {}): Promise<RestoreResult> {
+export async function restoreFromServer(options: { config?: SyncTransportConfig | null; pageSize?: number; signal?: AbortSignal } = {}): Promise<RestoreResult> {
   const config = options.config === undefined ? getSyncTransportConfig() : options.config;
   if (!config) return { status: 'disabled', restored: 0 };
   const pageSize = options.pageSize ?? SERVER_PAGE;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > SERVER_PAGE || options.signal?.aborted) return { status: 'error', restored: 0 };
   let records: ServerEntryRecord[];
   let batchRecords: ServerBatchRecord[];
   let movementRecords: ServerMovementRecord[];
   try {
     [records, batchRecords, movementRecords] = await Promise.all([
-      fetchAll<ServerEntryRecord>(config, '/api/sync/entries', 'entries', pageSize),
-      fetchAll<ServerBatchRecord>(config, '/api/sync/batches', 'batches', pageSize),
-      fetchAll<ServerMovementRecord>(config, '/api/sync/batch-movements', 'batchMovements', pageSize)
+      listServerEntries(config, pageSize, options.signal),
+      fetchAll<ServerBatchRecord>(config, '/api/sync/batches', 'batches', pageSize, options.signal),
+      fetchAll<ServerMovementRecord>(config, '/api/sync/batch-movements', 'batchMovements', pageSize, options.signal)
     ]);
   } catch {
     return { status: 'error', restored: 0 };
@@ -165,14 +170,27 @@ export async function restoreFromServer(options: { config?: SyncTransportConfig 
 
   const presentBatches = new Set([...knownBatches, ...restoredBatchIds]);
   let restored = 0;
+  if (options.signal?.aborted) return { status: 'error', restored: 0 };
+  const tx = database.transaction(['entries', 'entrySync', 'outbox', 'batches', 'batchMovements'], 'readwrite');
+  const cancel = () => { try { tx.abort(); } catch { /* transaction already ended */ } };
+  options.signal?.addEventListener('abort', cancel, { once: true });
   try {
-    const tx = database.transaction(['entries', 'entrySync', 'batches', 'batchMovements'], 'readwrite');
     // Сбой add() прерывает транзакцию; этот же промис awaited ниже — холостой обработчик глушит unhandled rejection.
     tx.done.catch(() => undefined);
+    // Capture markers before adding any rows. Duplicate ids inside a server page
+    // must still trip add() and roll back the whole restore.
+    const protectedIds = new Set([
+      ...await tx.objectStore('entrySync').getAllKeys(),
+      ...(await tx.objectStore('outbox').getAll()).map(op => op.entityId)
+    ]);
     for (const batch of restoredBatches) await tx.objectStore('batches').add(batch);
     for (const movement of restoredMovements) await tx.objectStore('batchMovements').add(movement);
     for (const record of records) {
       if (record.deleted || known.has(record.entryId) || inflight.has(record.entryId)) { skipped++; continue; }
+      if (protectedIds.has(record.entryId)) {
+        skipped++;
+        continue;
+      }
       const entry = toEntry(record, knownSiteIds);
       if (!entry || !isConsumptionEntry(entry)) { invalid++; continue; }
       // Партия не восстановилась (tombstone / живой outbox / нет на сервере): битую ссылку
@@ -189,7 +207,10 @@ export async function restoreFromServer(options: { config?: SyncTransportConfig 
     }
     await tx.done;
   } catch {
+    cancel();
     return { status: 'error', restored: 0 };
+  } finally {
+    options.signal?.removeEventListener('abort', cancel);
   }
   if (restored + restoredBatches.length + restoredMovements.length > 0) window.dispatchEvent(new Event('usnee:sync-changed'));
   return {

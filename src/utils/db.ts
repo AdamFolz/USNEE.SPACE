@@ -1,3 +1,4 @@
+import { accountKey, ownsStorageKey } from '../integrations/account';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import type { BatchMovement } from '../contracts/batch';
 import type { EntrySyncRecord } from '../contracts/persistence';
@@ -44,7 +45,7 @@ let db: IDBPDatabase<USNEEDB> | null = null;
 export async function initDB(): Promise<IDBPDatabase<USNEEDB>> {
   if (db) return db;
   try {
-    db = await openDB<USNEEDB>('usnee-db', SCHEMA_VERSION, {
+    db = await openDB<USNEEDB>(accountKey('usnee-db'), SCHEMA_VERSION, {
     upgrade(database, oldVersion) {
       if (oldVersion < 1) {
         const entries = database.createObjectStore('entries', { keyPath: 'id' });
@@ -154,14 +155,14 @@ export interface ReverseEntryCommand {
 
 export async function reverseEntryTransaction(command: ReverseEntryCommand): Promise<'reversed' | 'duplicate'> {
   const database = await getDB();
-  const originalSync = await database.get('entrySync', command.entryId);
-  if (!originalSync) throw new Error('ENTRY_SYNC_NOT_FOUND');
-  if (originalSync.reversedAt) return 'duplicate';
-  const entry = await database.get('entries', command.entryId);
-  if (!entry) throw new Error('ENTRY_NOT_FOUND');
   const stores: StoreName[] = ['entries', 'outbox', 'entrySync'];
-  if (command.reverseMovement && entry.batchId) stores.push('batchMovements', 'batches');
+  if (command.reverseMovement) stores.push('batchMovements', 'batches');
   const tx = database.transaction(stores, 'readwrite');
+  const originalSync = await tx.objectStore('entrySync').get(command.entryId);
+  if (!originalSync) { await tx.done; throw new Error('ENTRY_SYNC_NOT_FOUND'); }
+  if (originalSync.reversedAt) { await tx.done; return 'duplicate'; }
+  const entry = await tx.objectStore('entries').get(command.entryId);
+  if (!entry) { await tx.done; throw new Error('ENTRY_NOT_FOUND'); }
   if (command.reverseMovement && entry.batchId) {
     const batch = await tx.objectStore('batches').get(entry.batchId);
     if (!batch) { await tx.done; throw new Error('BATCH_UNAVAILABLE'); }
@@ -171,8 +172,18 @@ export async function reverseEntryTransaction(command: ReverseEntryCommand): Pro
   }
   const reversedAt = new Date().toISOString();
   await tx.objectStore('entries').put({ ...entry, reversedAt: Date.parse(reversedAt), updatedAt: Date.now() });
-  await tx.objectStore('outbox').add(command.reverseOperation);
-  await tx.objectStore('entrySync').put({ ...originalSync, state: 'pending', reversedAt, reverseOperationId: command.reverseOperation.operationId });
+  await tx.objectStore('outbox').add({
+    ...command.reverseOperation, baseRevision: originalSync.revision,
+    createdAt: await nextEntryOperationTime(tx.objectStore('outbox').index('by-entity-id'), command.entryId)
+  });
+  await tx.objectStore('entrySync').put({
+    ...originalSync,
+    operationId: command.reverseOperation.operationId,
+    createOperationId: originalSync.createOperationId ?? originalSync.operationId,
+    state: 'pending',
+    reversedAt,
+    reverseOperationId: command.reverseOperation.operationId
+  });
   await tx.done;
   window.dispatchEvent(new Event('usnee:outbox-changed'));
   return 'reversed';
@@ -180,10 +191,20 @@ export async function reverseEntryTransaction(command: ReverseEntryCommand): Pro
 
 export async function getOutboxOperations(): Promise<OutboxOperation[]> { return (await getDB()).getAll('outbox'); }
 
+const kindOrder: Record<OutboxOperation['kind'], number> = { create: 0, update: 1, delete: 2, reverse: 3 };
+function compareOperations(a: OutboxOperation, b: OutboxOperation): number {
+  return a.createdAt.localeCompare(b.createdAt) || kindOrder[a.kind] - kindOrder[b.kind]
+    || a.operationId.localeCompare(b.operationId);
+}
+
+async function nextEntryOperationTime(outbox: { getAll(query: string): Promise<OutboxOperation[]> }, id: string): Promise<string> {
+  const queued = await outbox.getAll(id);
+  const latest = queued.reduce((time, op) => Math.max(time, Date.parse(op.createdAt) || 0), 0);
+  return new Date(Math.max(Date.now(), latest + 1)).toISOString();
+}
+
 export async function getDueOutboxOperations(now: string): Promise<OutboxOperation[]> {
-  const kindOrder: Record<OutboxOperation['kind'], number> = { create: 0, update: 1, delete: 2, reverse: 3 };
-  const ordered = (await getOutboxOperations())
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || kindOrder[a.kind] - kindOrder[b.kind]);
+  const ordered = (await getOutboxOperations()).sort(compareOperations);
   const headByEntity = new Map<string, OutboxOperation>();
   for (const operation of ordered) {
     const key = `${operation.entityType}:${operation.entityId}`;
@@ -192,31 +213,50 @@ export async function getDueOutboxOperations(now: string): Promise<OutboxOperati
   return [...headByEntity.values()]
     // blocked-операция требует явного действия пользователя, flush её сам не берёт.
     .filter((operation) => !operation.blocked && (!operation.nextAttemptAt || operation.nextAttemptAt <= now))
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || kindOrder[a.kind] - kindOrder[b.kind]);
+    .sort(compareOperations);
 }
 
-export async function claimOutboxOperation(operationId: string): Promise<void> {
+export async function claimOutboxOperation(operationId: string): Promise<OutboxOperation | undefined> {
   const database = await getDB();
-  const operation = await database.get('outbox', operationId);
-  if (!operation) return;
-  const sync = operation.entityType === 'entry' ? await database.get('entrySync', operation.entityId) : undefined;
   const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
+  const operation = await tx.objectStore('outbox').get(operationId);
+  if (!operation || operation.blocked || (operation.nextAttemptAt && operation.nextAttemptAt > new Date().toISOString())) {
+    await tx.done;
+    return undefined;
+  }
+  const sync = operation.entityType === 'entry' ? await tx.objectStore('entrySync').get(operation.entityId) : undefined;
   await tx.objectStore('outbox').put({ ...operation, lastErrorCode: undefined });
   if (sync && sync.operationId === operationId) {
     await tx.objectStore('entrySync').put({ ...sync, state: 'syncing', errorCode: undefined });
   }
   await tx.done;
+  return operation;
 }
 
 export async function acknowledgeOutboxOperation(acknowledgement: import('../contracts/sync').SyncAcknowledgement): Promise<void> {
   const database = await getDB();
-  const operation = await database.get('outbox', acknowledgement.operationId);
-  if (!operation || operation.entityId !== acknowledgement.entityId) throw new Error('OUTBOX_ACK_MISMATCH');
-  const sync = operation.entityType === 'entry' ? await database.get('entrySync', operation.entityId) : undefined;
   const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
+  const outbox = tx.objectStore('outbox');
+  const operation = await outbox.get(acknowledgement.operationId);
+  if (!operation) { await tx.done; return; }
+  if (operation.entityId !== acknowledgement.entityId) { await tx.done; throw new Error('OUTBOX_ACK_MISMATCH'); }
+  const sync = operation.entityType === 'entry' ? await tx.objectStore('entrySync').get(operation.entityId) : undefined;
   const accepted = acknowledgement.status === 'accepted' || acknowledgement.status === 'duplicate';
   if (accepted) {
-    await tx.objectStore('outbox').delete(operation.operationId);
+    await outbox.delete(operation.operationId);
+    const revision = acknowledgement.revision;
+    if (revision !== undefined) {
+      const queued = await outbox.index('by-entity-id').getAll(operation.entityId);
+      const next = queued.filter(row => row.entityType === operation.entityType).sort(compareOperations)[0];
+      // The next operation has not been sent while this head was pending.
+      if (next && next.attempts === 0 && next.kind !== 'create' && next.baseRevision < revision
+        && (!next.blocked || ['IMPORT_REVIEW', 'SYNC_REVIEW'].includes(next.blocked.errorCode))) {
+        await outbox.put({ ...next, baseRevision: revision });
+      }
+      if (sync && sync.operationId !== operation.operationId && sync.revision < revision) {
+        await tx.objectStore('entrySync').put({ ...sync, revision, lastSyncedAt: acknowledgement.serverTime });
+      }
+    }
   } else {
     const mark: import('../contracts/sync').BlockedMark = {
       blockedAt: new Date().toISOString(),
@@ -298,10 +338,10 @@ export async function discardBlockedOutboxOperations(entityType: SyncEntityType,
 
 export async function failOutboxOperation(operationId: string, errorCode: string, nextAttemptAt: string): Promise<void> {
   const database = await getDB();
-  const operation = await database.get('outbox', operationId);
-  if (!operation) return;
-  const sync = operation.entityType === 'entry' ? await database.get('entrySync', operation.entityId) : undefined;
   const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
+  const operation = await tx.objectStore('outbox').get(operationId);
+  if (!operation) { await tx.done; return; }
+  const sync = operation.entityType === 'entry' ? await tx.objectStore('entrySync').get(operation.entityId) : undefined;
   await tx.objectStore('outbox').put({ ...operation, attempts: operation.attempts + 1, lastErrorCode: errorCode, nextAttemptAt });
   if (sync && sync.operationId === operationId) {
     await tx.objectStore('entrySync').put({ ...sync, state: 'failed', errorCode });
@@ -318,15 +358,15 @@ export async function failOutboxOperation(operationId: string, errorCode: string
  */
 export async function pauseOutboxOperation(operationId: string, errorCode: string, authDate?: number): Promise<void> {
   const database = await getDB();
-  const operation = await database.get('outbox', operationId);
-  if (!operation) return;
-  const sync = operation.entityType === 'entry' ? await database.get('entrySync', operation.entityId) : undefined;
+  const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
+  const operation = await tx.objectStore('outbox').get(operationId);
+  if (!operation) { await tx.done; return; }
+  const sync = operation.entityType === 'entry' ? await tx.objectStore('entrySync').get(operation.entityId) : undefined;
   const blocked: BlockedMark = {
     blockedAt: new Date().toISOString(),
     errorCode,
     ...(Number.isFinite(authDate) ? { authDate: authDate as number } : {})
   };
-  const tx = database.transaction(['outbox', 'entrySync'], 'readwrite');
   await tx.objectStore('outbox').put({ ...operation, blocked, lastErrorCode: errorCode, nextAttemptAt: undefined });
   if (sync && sync.operationId === operationId) {
     await tx.objectStore('entrySync').put({ ...sync, state: 'failed', errorCode });
@@ -392,11 +432,12 @@ export async function getBatchMovementByEntry(entryId: string): Promise<BatchMov
 export async function updateEntryDetailsTransaction(entryId: string, timestamp: number, notes?: string): Promise<ConsumptionEntry> {
   if (!Number.isFinite(timestamp) || timestamp > Date.now() + 5 * 60_000) throw new Error('INVALID_TIMESTAMP');
   const database = await getDB();
-  const entry = await database.get('entries', entryId);
-  if (!entry || entry.reversedAt) throw new Error('ENTRY_NOT_FOUND');
-  const existingSync = await database.get('entrySync', entryId);
+  const tx = database.transaction(['entries', 'outbox', 'entrySync'], 'readwrite');
+  const entry = await tx.objectStore('entries').get(entryId);
+  if (!entry || entry.reversedAt) { await tx.done; throw new Error('ENTRY_NOT_FOUND'); }
+  const existingSync = await tx.objectStore('entrySync').get(entryId);
   const operationId = createUuid();
-  const createdAt = new Date().toISOString();
+  const createdAt = await nextEntryOperationTime(tx.objectStore('outbox').index('by-entity-id'), entryId);
   const updated: ConsumptionEntry = { ...entry, timestamp, notes: notes?.trim() || undefined, updatedAt: Date.now() };
   const operation: OutboxOperation = {
     operationId, entityId: entryId, entityType: 'entry', kind: 'update',
@@ -404,7 +445,6 @@ export async function updateEntryDetailsTransaction(entryId: string, timestamp: 
     payload: { timestamp: new Date(timestamp).toISOString(), notes: updated.notes },
     createdAt, attempts: 0
   };
-  const tx = database.transaction(['entries', 'outbox', 'entrySync'], 'readwrite');
   await tx.objectStore('entries').put(updated);
   await tx.objectStore('outbox').add(operation);
   await tx.objectStore('entrySync').put({
@@ -426,9 +466,10 @@ export async function getEntriesBySubstance(substanceId: string): Promise<Consum
 // только entityId/baseRevision (см. supabase/functions/sync-operations, softDelete).
 export async function deleteEntry(id: string): Promise<void> {
   const database = await getDB();
-  const entry = await database.get('entries', id);
-  if (!entry) return;
-  const existingSync = await database.get('entrySync', id);
+  const tx = database.transaction(['entries', 'outbox', 'entrySync'], 'readwrite');
+  const entry = await tx.objectStore('entries').get(id);
+  if (!entry) { await tx.done; return; }
+  const existingSync = await tx.objectStore('entrySync').get(id);
   const operation: OutboxOperation = {
     operationId: createUuid(),
     entityId: id,
@@ -436,10 +477,9 @@ export async function deleteEntry(id: string): Promise<void> {
     kind: 'delete',
     baseRevision: existingSync?.revision ?? 0,
     payload: {},
-    createdAt: new Date().toISOString(),
+    createdAt: await nextEntryOperationTime(tx.objectStore('outbox').index('by-entity-id'), id),
     attempts: 0
   };
-  const tx = database.transaction(['entries', 'outbox', 'entrySync'], 'readwrite');
   await tx.objectStore('entries').delete(id);
   await tx.objectStore('outbox').add(operation);
   await tx.objectStore('entrySync').put({
@@ -478,37 +518,26 @@ export async function getNorsSessions(): Promise<NorsSession[]> { return (await 
 /** Полная очистка данных и мета-сторов. Дамп прошлого состояния кладётся в 'wipeBackups' ДО первой очистки. */
 export async function clearAllData(options?: { forceWithoutBackup?: boolean }): Promise<void> {
   const database = await getDB();
-  // Дамп только данных-сторов: из дублирующих служебных/accounts смысла нет.
-  const dumpStores = USER_DATA_STORES.filter((name): name is Exclude<StoreName,'wipeBackups'> => name !== 'accounts' && name !== 'accountSnapshots');
-  const preDump: WipeBackup['payload']['stores'] = {} as WipeBackup['payload']['stores'];
-  for (const name of dumpStores) {
-    preDump[name] = await database.getAll(name);
-  }
-  const hasAnyData = dumpStores.some((name) => preDump[name].length > 0)
-    || (await database.getAll('accounts')).length > 0
-    || (await database.getAll('accountSnapshots')).length > 0;
-  let backupFailed = false;
-  if (hasAnyData) {
-    try {
-      await database.put('wipeBackups', {
-        id: 'latest',
-        backupVersion: WIPE_BACKUP_VERSION,
-        wipedAt: Date.now(),
-        payload: { stores: preDump }
-      });
-    } catch (dumpErr) {
-      if (options?.forceWithoutBackup) {
-        backupFailed = true;
-      } else {
-        throw new Error('WIPE_BACKUP_WRITE_FAILED: ' + (dumpErr as Error)?.message);
+  const tx = database.transaction(ALL_STORES, 'readwrite');
+  try {
+    if (!options?.forceWithoutBackup) {
+      const stores = {} as WipeBackup['payload']['stores'];
+      for (const name of USER_DATA_STORES) stores[name] = await tx.objectStore(name).getAll();
+      if (USER_DATA_STORES.some(name => stores[name].length)) {
+        await tx.objectStore('wipeBackups').put({
+          id: 'latest', backupVersion: WIPE_BACKUP_VERSION,
+          wipedAt: Date.now(), payload: { stores }
+        });
       }
     }
+    for (const name of USER_DATA_STORES) await tx.objectStore(name).clear();
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* transaction already ended */ }
+    await tx.done.catch(() => undefined);
+    if (!options?.forceWithoutBackup) throw new Error('WIPE_BACKUP_WRITE_FAILED: ' + String(error));
+    throw error;
   }
-  const names: StoreName[] = [...USER_DATA_STORES]; // wipeBackups не чистим — дамп должен пережить вайп
-  const tx = database.transaction(names, 'readwrite');
-  await Promise.all(names.map((name) => tx.objectStore(name).clear()));
-  await tx.done;
-  if (backupFailed) throw new Error('WIPE_BACKUP_SKIPPED_QUOTA_FULL');
 }
 
 /** Двухшаговый вайп, шаг 2: пользователь осознанно стирает копию для отката. */
@@ -526,32 +555,52 @@ export async function getWipeBackupInfo(): Promise<{ wipedAt: number } | null> {
 /** Восстановление после неудачного вайпа: кладёт содержимое дампа обратно. Дамп не удаляет. */
 export async function restoreWipeBackup(): Promise<number> {
   const database = await getDB();
-  const backup = await database.get('wipeBackups', 'latest');
-  if (!backup) return 0;
-  if (backup.backupVersion !== WIPE_BACKUP_VERSION) throw new Error('W BACKUP_VERSION_MISMATCH');
-  const storeNames = Object.keys(backup.payload.stores) as (Exclude<StoreName, 'wipeBackups'>)[];
-  const writable = storeNames.filter((name) => USER_DATA_STORES.includes(name));
-  if (!writable.length) return 0;
-  const tx = database.transaction(writable, 'readwrite');
-  let restored = 0;
-  for (const name of writable) {
-    for (const row of backup.payload.stores[name]) {
-      await tx.objectStore(name).put(row as never);
-      restored++;
+  const tx = database.transaction(ALL_STORES, 'readwrite');
+  try {
+    const backup = await tx.objectStore('wipeBackups').get('latest');
+    if (!backup) { await tx.done; return 0; }
+    if (backup.backupVersion !== WIPE_BACKUP_VERSION) throw new Error('WIPE_BACKUP_VERSION_MISMATCH');
+    const protectedIds = new Set([
+      ...await tx.objectStore('entries').getAllKeys(),
+      ...await tx.objectStore('entrySync').getAllKeys(),
+      ...(await tx.objectStore('outbox').getAll()).map(op => op.entityId)
+    ]);
+    let restored = 0;
+    for (const name of USER_DATA_STORES) {
+      const store = tx.objectStore(name);
+      for (const row of backup.payload.stores[name] ?? []) {
+        const data = row as Record<string, string>;
+        if (name === 'entries' && protectedIds.has(data.id)) continue;
+        if ((name === 'entrySync' || name === 'outbox') && protectedIds.has(data.entityId)) continue;
+        const key = data[String(store.keyPath)];
+        if (await store.getKey(key) !== undefined) continue;
+        await store.add(row as never);
+        restored++;
+      }
     }
+    await tx.done;
+    return restored;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already aborted */ }
+    await tx.done.catch(() => undefined);
+    throw error;
   }
-  await tx.done;
-  return restored;
 }
 
 export async function resetUserData(options?: { forceWithoutBackup?: boolean }): Promise<void> {
   await clearAllData(options);
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(accountKey("usnee-draft:"))) sessionStorage.removeItem(key);
+    }
+  } catch { /* sessionStorage can be disabled */ }
   // Все наши localStorage-ключи по префиксу, а не по списку: zustand-стор, дни без записей,
   // баннеры, метаданные бэкапа, состояние PostHog (ph_, GDPR Art. 17). Новый ключ
   // не должен пережить вайп из-за забытой строки.
   for (let i = localStorage.length - 1; i >= 0; i--) {
     const key = localStorage.key(i);
-    if (key && (key.startsWith('usnee-') || key.startsWith('ph_'))) localStorage.removeItem(key);
+    if (key && ownsStorageKey(key)) localStorage.removeItem(key);
   }
 }
 
@@ -602,7 +651,7 @@ export async function importEntriesLocalOnly(entries: unknown[]): Promise<number
 }
 
 
-const DATA_STORES: StoreName[] = ['entries', 'batches', 'sleep', 'mood', 'food', 'water', 'nors', 'outbox', 'batchMovements', 'entrySync'];
+const SNAPSHOT_STORES = ['entries', 'batches', 'sleep', 'mood', 'food', 'water'] as const;
 
 /** Лимит снапшотов на аккаунт (FIFO: старшие удаляются). */
 export const SNAPSHOTS_PER_ACCOUNT_LIMIT = 5;
@@ -715,22 +764,29 @@ export async function deleteAccountSnapshot(snapshotId: string): Promise<void> {
   await database.delete('accountSnapshots', snapshotId);
 }
 
-/** Полная замена локальных данных содержимым копии. Возвращает число записей. */
+/** Legacy snapshots contain only six collections. Never replace local changes. */
 export async function restoreAccountSnapshot(snapshotId: string): Promise<number> {
   const database = await initDB();
-  const snapshot = await database.get('accountSnapshots', snapshotId);
-  if (!snapshot) throw new Error('Копия не найдена');
-
-  const tx = database.transaction(DATA_STORES, 'readwrite');
-  await Promise.all(DATA_STORES.map((store) => tx.objectStore(store).clear()));
-  await Promise.all([
-    ...snapshot.payload.entries.map((row) => tx.objectStore('entries').put(row)),
-    ...snapshot.payload.batches.map((row) => tx.objectStore('batches').put(row)),
-    ...snapshot.payload.sleep.map((row) => tx.objectStore('sleep').put(row)),
-    ...snapshot.payload.mood.map((row) => tx.objectStore('mood').put(row)),
-    ...snapshot.payload.food.map((row) => tx.objectStore('food').put(row)),
-    ...snapshot.payload.water.map((row) => tx.objectStore('water').put(row))
-  ]);
-  await tx.done;
-  return snapshot.payload.entries.length;
+  const tx = database.transaction([...SNAPSHOT_STORES, 'accountSnapshots', 'outbox', 'entrySync'], 'readwrite');
+  try {
+    const snapshot = await tx.objectStore('accountSnapshots').get(snapshotId);
+    if (!snapshot) throw new Error('Копия не найдена');
+    const pending = new Set((await tx.objectStore('outbox').getAll()).map(op => op.entityId));
+    let added = 0;
+    for (const name of SNAPSHOT_STORES) {
+      const store = tx.objectStore(name);
+      for (const row of snapshot.payload[name]) {
+        if (pending.has(row.id) || await store.getKey(row.id) !== undefined) continue;
+        if (name === 'entries' && await tx.objectStore('entrySync').getKey(row.id) !== undefined) continue;
+        await store.add(row as never);
+        added++;
+      }
+    }
+    await tx.done;
+    return added;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already aborted */ }
+    await tx.done.catch(() => undefined);
+    throw error;
+  }
 }

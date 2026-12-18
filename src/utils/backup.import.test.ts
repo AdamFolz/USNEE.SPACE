@@ -69,9 +69,9 @@ describe('повторный импорт того же файла не даёт
     await closeDB();
 
     const report1 = await runBackupImport(parseBackupImport(JSON.parse(serializeExport({ ...file, exportedAt: 1793545200000 }))));
-    expect(report1.applied).toBeGreaterThan(0);
+    expect(report1.applied).toBe(0);
     const report2 = await runBackupImport(parseBackupImport(JSON.parse(serializeExport({ ...file, exportedAt: 1793631600000 }))));
-    expect(report2.applied).toBeGreaterThan(0);
+    expect(report2.applied).toBe(0);
 
     const { getEntries } = await import('./db');
     const list = await getEntries();
@@ -209,5 +209,60 @@ describe('cleanDays: дни без записей переживают эксп�
   it('битое необязательное поле не ломает импорт основных данных', () => {
     const file = parseBackupImport({ format: EXPORT_FORMAT, v: EXPORT_VERSION, cleanDays: 'nope' });
     expect(file.cleanDays).toEqual([]);
+  });
+});
+
+it('restores portable operations paused and keeps the local entry on repeated import', async () => {
+  const { getDB, getDueOutboxOperations } = await import('./db');
+  const db = await getDB();
+  const entry = makeEntry(1);
+  await db.add('entries', entry);
+  await db.add('outbox', {
+    entityType: 'entry', entityId: entry.id, operationId: 'original', kind: 'create',
+    createdAt: new Date().toISOString(), baseRevision: 0, attempts: 0, payload: { entryId: entry.id }
+  });
+  const file = parseBackupImport(JSON.parse(serializeExport(await buildBackupExport())));
+  await db.clear('entries');
+  await db.clear('outbox');
+  await runBackupImport(file);
+  expect((await db.get('outbox', 'original'))?.blocked?.errorCode).toBe('IMPORT_REVIEW');
+  expect(await getDueOutboxOperations(new Date().toISOString())).toEqual([]);
+  await db.put('entries', { ...entry, notes: 'newer' });
+  await runBackupImport(file);
+  expect((await db.get('entries', entry.id))?.notes).toBe('newer');
+  expect((await db.get('entrySync', entry.id))?.operationId).toBe('original');
+});
+
+it('rolls back earlier writes if the final store fails', async () => {
+  const file = parseBackupImport({ entries: [makeEntry(1)], entriesByStore: {
+    injectionSites: [{ id: 'bad', uncloneable: () => undefined }]
+  } });
+  await expect(runBackupImport(file)).rejects.toThrow();
+  expect(await getEntries()).toEqual([]);
+});
+
+it('retains a pending notes update whose payload has no entryId', async () => {
+  const { getDB } = await import('./db');
+  const entry = makeEntry(2);
+  const file = parseBackupImport({ entries: [entry], entriesByStore: { outbox: [{
+    operationId: 'update', entityId: entry.id, entityType: 'entry', kind: 'update',
+    createdAt: new Date().toISOString(), baseRevision: 1, payload: { notes: 'edited' }
+  }] } });
+  await runBackupImport(file);
+  expect((await (await getDB()).get('outbox', 'update'))?.blocked?.errorCode).toBe('IMPORT_REVIEW');
+});
+
+it('rebases an imported edit while preserving its approval block', async () => {
+  const { acknowledgeOutboxOperation, getDB, resumeBlockedOutboxOperation } = await import('./db');
+  const entry = makeEntry(1);
+  const operation = { entityId: entry.id, entityType: 'entry', baseRevision: 0, attempts: 0 };
+  await runBackupImport(parseBackupImport({ entries: [entry], entriesByStore: { outbox: [
+    { ...operation, operationId: 'create', kind: 'create', createdAt: '2026-11-11T12:00:00Z', payload: { entryId: entry.id } },
+    { ...operation, operationId: 'edit', kind: 'update', createdAt: '2026-11-11T12:01:00Z', payload: { notes: 'edited' } }
+  ] } }));
+  await resumeBlockedOutboxOperation('create');
+  await acknowledgeOutboxOperation({ operationId: 'create', entityId: entry.id, status: 'accepted', revision: 1, serverTime: '2026-11-11T12:02:00Z' });
+  expect(await (await getDB()).get('outbox', 'edit')).toMatchObject({
+    baseRevision: 1, blocked: { errorCode: 'IMPORT_REVIEW' }
   });
 });

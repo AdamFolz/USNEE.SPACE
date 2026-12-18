@@ -139,10 +139,22 @@ jobs:
           psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -c "select 1" > /dev/null
           pg_restore --no-owner --no-privileges --schema=public --exit-on-error \
             -h 127.0.0.1 -p 5433 -U postgres -d postgres roundtrip.dump
-          psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -At \
-            -c "select 'sync_operations=' || (to_regclass('public.sync_operations') is not null)" \
-            -c "select 'entries=' || (to_regclass('public.entries') is not null)" \
-            -c "select 'batches=' || (to_regclass('public.batches') is not null)" \
-            -c "select 'batch_movements=' || (to_regclass('public.batch_movements') is not null)" \
-            -c "select 'profiles=' || (to_regclass('public.profiles') is not null)" \
-            -c "select 'rls_tables=' || count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity"
+          psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5433 -U postgres -d postgres <<'SQL'
+          DO $check$
+          DECLARE
+            missing text;
+          BEGIN
+            SELECT string_agg(required.name, ', ' ORDER BY required.name) INTO missing
+            FROM unnest(ARRAY['sync_operations','entries','batches','batch_movements',
+                              'profiles','init_data_hashes']) AS required(name)
+            WHERE NOT EXISTS (
+              SELECT 1 FROM pg_class c
+              WHERE c.relnamespace = 'public'::regnamespace
+                AND c.relname::text = required.name AND c.relkind IN ('r','p') AND c.relrowsecurity
+            );
+            IF missing IS NOT NULL THEN
+              RAISE EXCEPTION 'Missing tables or RLS disabled: %', missing;
+            END IF;
+          END;
+          $check$;
+          SQL

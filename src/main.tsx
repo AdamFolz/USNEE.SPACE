@@ -1,21 +1,35 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
-import App from './App';
+import { lockAccount, telegramLaunch } from './integrations/account';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { setupPwaUpdates } from './pwa/setupUpdates';
+import { AccountGate } from './components/AccountGate';
 import './index.css';
 
 const root = document.getElementById('root')!;
-ReactDOM.createRoot(root).render(
-  <React.StrictMode>
-    <ErrorBoundary>
-      <HashRouter>
-        <App />
-      </HashRouter>
-    </ErrorBoundary>
-  </React.StrictMode>
-);
+const renderer = ReactDOM.createRoot(root);
+
+async function start() {
+  lockAccount();
+  try {
+    const { default: App } = await import('./App');
+    renderer.render(
+      <React.StrictMode>
+        <ErrorBoundary><HashRouter><App /></HashRouter></ErrorBoundary>
+      </React.StrictMode>
+    );
+  } catch {
+    renderer.render(<button onClick={() => location.reload()}>Не удалось открыть приложение. Повторить</button>);
+  }
+}
+
+if (telegramLaunch()) {
+  window.Telegram?.WebApp?.ready?.();
+  renderer.render(<AccountGate start={start} />);
+} else {
+  void start();
+}
 
 // Гасим boot-заглушку из index.html только после реального монтирования.
 // Если приложение не отрисуется за 7 с, таймер в index.html покажет её снова.

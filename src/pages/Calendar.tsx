@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   format,
   addMonths,
@@ -48,33 +48,44 @@ function Calendar() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+  const loadRequest = useRef(0);
+  const invalidateLoad = useCallback(() => { loadRequest.current++; }, []);
 
   const loadEntries = useCallback(async () => {
+    const current = ++loadRequest.current;
     setLoading(true);
     setLoadError(false);
     const start = startOfMonth(currentMonth).getTime();
     const end = endOfMonth(currentMonth).getTime();
     try {
       const data = await getEntriesBetween(start, end);
+      if (current !== loadRequest.current) return;
       setEntries(data);
       // Справочник точек: без него запись показывается без подписи места, но не пропадает.
       try {
         const sites = await getInjectionSites();
+        if (current !== loadRequest.current) return;
         setSiteNames(Object.fromEntries(sites.map((site) => [site.id, site.label || siteZoneLabel(site.zoneId)])));
       } catch {
-        setSiteNames({});
+        if (current === loadRequest.current) setSiteNames({});
       }
     } catch {
+      if (current !== loadRequest.current) return;
       setEntries([]);
       setLoadError(true);
     } finally {
-      setLoading(false);
+      if (current === loadRequest.current) setLoading(false);
     }
   }, [currentMonth]);
 
   useEffect(() => {
-    loadEntries();
-  }, [loadEntries]);
+    void loadEntries();
+    window.addEventListener('usnee:restored', loadEntries);
+    return () => {
+      invalidateLoad();
+      window.removeEventListener('usnee:restored', loadEntries);
+    };
+  }, [invalidateLoad, loadEntries]);
 
   const calendarDays = useMemo(() => {
     const start = startOfMonth(currentMonth);

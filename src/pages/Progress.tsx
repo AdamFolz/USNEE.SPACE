@@ -56,22 +56,34 @@ export function Progress() {
 
   useEffect(() => {
     trackEvent('stats_viewed');
-    Promise.all([getEntries(), getMoods(), getSleep(), getWater(), getBatches()])
-      .then(([e, m, s, w, b]) => {
+    let request = 0;
+    const load = async () => {
+      const current = ++request;
+      try {
+        const [e, m, s, w, b] = await Promise.all([getEntries(), getMoods(), getSleep(), getWater(), getBatches()]);
+        if (current !== request) return;
         setEntries(e);
         setMoods(m);
         setSleep(s);
         setWater(w);
         setBatches(b);
-      })
-      .catch(() => {
+      } catch {
+        if (current !== request) return;
         setEntries([]);
         setMoods([]);
         setSleep([]);
         setWater([]);
         setBatches([]);
-      })
-      .finally(() => setLoading(false));
+      } finally {
+        if (current === request) setLoading(false);
+      }
+    };
+    void load();
+    window.addEventListener('usnee:restored', load);
+    return () => {
+      request++;
+      window.removeEventListener('usnee:restored', load);
+    };
   }, []);
 
   const last7 = useMemo(() => {

@@ -76,15 +76,18 @@ export function maxUsageStreak(entries: ConsumptionEntry[]): number {
 
 /** Текущая серия чистых дней (без записей) до сегодня. 0 если сегодня есть запись. */
 export function cleanStreak(entries: ConsumptionEntry[], now = Date.now()): number {
-  if (entries.length === 0) return 0;
-  const days = new Set(entries.map((entry) => startOfDay(entry.timestamp)));
-  let streak = 0;
-  let check = startOfDay(now);
-  while (!days.has(check)) {
-    streak++;
-    check -= DAY;
+  // Calendar dates stay adjacent even when local midnight moves by 23 or 25 hours.
+  const day = (ts: number) => {
+    const d = new Date(ts);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY;
+  };
+  const today = day(now);
+  let latest = -Infinity;
+  for (const entry of entries) {
+    const date = day(entry.timestamp);
+    if (date <= today && date > latest) latest = date;
   }
-  return streak;
+  return Number.isFinite(latest) ? today - latest : 0;
 }
 
 // ─── Dose sums (mg only, honest) ──────────────────────────────────────

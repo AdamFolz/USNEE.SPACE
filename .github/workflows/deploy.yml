@@ -45,6 +45,10 @@ jobs:
       - name: Test
         run: npm run test:run
 
+      - name: Calendar regression across daylight saving transitions
+        timeout-minutes: 2
+        run: TZ=Europe/Berlin npm run test:run -- src/domain/calendarSafety.test.ts src/pages/Progress.test.tsx
+
       - name: Build
         run: npm run build
         env:

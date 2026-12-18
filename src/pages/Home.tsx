@@ -1,3 +1,4 @@
+import { accountKey } from '../integrations/account';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, BookOpen, ChevronRight } from 'lucide-react';
@@ -62,7 +63,7 @@ function PersistDenialNotice() {
 function BackupAgeNotice() {
   const navigate = useNavigate();
   const [days, setDays] = useState<number | undefined>(undefined);
-  const [dismissed, setDismissed] = useState(localStorage.getItem('usnee-backup-banner-dismissed') === '1');
+  const [dismissed, setDismissed] = useState(localStorage.getItem(accountKey('usnee-backup-banner-dismissed')) === '1');
   useEffect(() => { setDays(daysSinceLastBackup()); }, []);
   if (!dismissed && days !== undefined && days > 14) {
     return (
@@ -76,7 +77,7 @@ function BackupAgeNotice() {
             type="button"
             className="text-caption text-usnee-text3 underline"
             onClick={() => {
-              localStorage.setItem('usnee-backup-banner-dismissed', '1');
+              localStorage.setItem(accountKey('usnee-backup-banner-dismissed'), '1');
               setDismissed(true);
             }}
           >

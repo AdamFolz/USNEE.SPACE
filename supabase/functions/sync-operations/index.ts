@@ -204,7 +204,7 @@ async function authorize(raw: string): Promise<Authorized> {
   } catch {
     id = undefined;
   }
-  if (typeof id !== 'number' || !Number.isFinite(id)) throw new AuthError('NO_USER');
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new AuthError('NO_USER');
   return { userId: id, initDataHash: await sha256Hex(raw), authDate };
 }
 
@@ -321,121 +321,28 @@ async function handleOperations(req: Request): Promise<Response> {
   const spec = typeof op?.entityType === 'string' ? TABLES[op.entityType] : undefined;
   const kind = typeof op?.kind === 'string' ? op.kind : '';
   if (
-    !spec || !operationId || !entityId || !KINDS.includes(kind) ||
+    (!spec || !Object.hasOwn(TABLES, String(op?.entityType))) || !operationId || !entityId || !KINDS.includes(kind) ||
     !Number.isInteger(op?.baseRevision) || (op?.baseRevision as number) < 0 ||
     typeof op?.payload !== 'object' || op?.payload === null ||
     (op?.createdAt !== undefined && typeof op.createdAt !== 'string')
   ) {
     return ack('rejected', { errorCode: 'MALFORMED_OPERATION' });
   }
-  const baseRevision = op!.baseRevision as number;
-  const payload = op!.payload as Record<string, unknown>;
-  const entityType = op!.entityType as string;
-
-  // Идемпотентность: PK sync_operations.operation_id. Записанный конфликт возвращается конфликтом,
-  // а не «duplicate», иначе клиент пометит synced то, что сервер не применил.
-  const seen = await maybeOne(database.from('sync_operations')
-    .select('status, revision_out').eq('operation_id', operationId).maybeSingle());
-  if (seen.error) return ack('rejected', { errorCode: 'DB_ERROR', detail: seen.error.message }, 500);
-  if (seen.row) {
-    const revisionOut = seen.row.revision_out ?? undefined;
-    if (seen.row.status === 'conflict') return ack('conflict', { revision: revisionOut, errorCode: 'STALE_REVISION' });
-    if (seen.row.status === 'rejected') return ack('rejected', { revision: revisionOut, errorCode: 'REJECTED' });
-    return ack('duplicate', { revision: seen.row.revision_out ?? 0 });
-  }
-
-  const ledger = (status: string, revisionOut: number | null) => run(database.from('sync_operations').insert({
-    operation_id: operationId, user_id: auth.userId, entity_id: entityId, entity_type: entityType,
-    kind, base_revision: baseRevision, payload,
-    client_created_at: op!.createdAt ?? new Date().toISOString(),
-    status, revision_out: revisionOut,
-  }));
-
-  const current = await maybeOne(database.from(spec.table).select(spec.select).eq(spec.pk, entityId).maybeSingle());
-  if (current.error) return ack('rejected', { errorCode: 'DB_ERROR', detail: current.error.message }, 500);
-  const entity = current.row;
-  if (entity && entity.user_id !== auth.userId) return ack('rejected', { errorCode: 'OWNERSHIP' });
-  if (kind === 'create' && entity) return ack('conflict', { revision: entity.revision, errorCode: 'ALREADY_EXISTS' });
-  if (kind === 'update' && !entity) return ack('rejected', { errorCode: 'NOT_FOUND' });
-
-  // Серверная ревизия не может быть впереди baseRevision — как в живой версии. Строгое `!==`
-  // (прежний index.ts) загоняло в тупик клиента, у которого revision обогнала сервер после restore.
-  if (entity && entity.revision > baseRevision) {
-    await ledger('conflict', null);
-    return ack('conflict', { revision: entity.revision, errorCode: 'STALE_REVISION' });
-  }
-  if (entity && entity.deleted === true) return ack('conflict', { revision: entity.revision, errorCode: 'DELETED' });
-
-  const tombstone = kind === 'delete' || kind === 'reverse';
-  const revisionOut = ((entity?.revision as number | undefined) ?? baseRevision) + 1;
-  // batch_movements.operation_id — FK на sync_operations: журнал раньше сущности, иначе 500
-  // (в живой версии движение вставлялось до строки журнала и падало на FK).
-  const ledgerFirst = !entity && entityType === 'batch-movement';
-  if (ledgerFirst) {
-    const first = await ledger('accepted', revisionOut);
-    if (first.error) return ack('rejected', { errorCode: 'DB_ERROR', detail: first.error.message }, 500);
-  }
-
-  let writeError: DbError = null;
-  if (!entity) {
-    const row: Row = {
-      [spec.pk]: entityType === 'profile' ? auth.userId : entityId,
-      user_id: auth.userId,
-      revision: revisionOut,
-    };
-    if (entityType === 'batch-movement') {
-      row.operation_id = operationId;
-      row.batch_id = payload.batchId;
-      row.entry_id = payload.entryId ?? null;
-      row.kind = payload.kind;
-      row.delta_mass_mg = payload.deltaMassMg ?? null;
-      row.delta_volume_ml = payload.deltaVolumeMl ?? null;
-    } else {
-      row.payload = normalizeEntryPayload(entityType, kind, payload);
-      if (spec.softDelete) row.deleted = tombstone;
+  // Migration 0003 is required. Never retry using a non-atomic sequence of writes.
+  const { data, error } = await database.rpc('apply_sync_operation', {
+    p_owner: auth.userId, p_op: op
+  });
+  if (error || !data || typeof data !== 'object') {
+    if (error?.code?.startsWith('22') || error?.code === '23514' || error?.code === '23502') {
+      return ack('rejected', { errorCode: 'MALFORMED_OPERATION' });
     }
-    writeError = (await run(database.from(spec.table).insert(row))).error;
-  } else {
-    const patch: Row = { revision: revisionOut };
-    if (spec.hasUpdatedAt) patch.updated_at = new Date().toISOString();
-    if (entityType !== 'batch-movement') {
-      if (spec.softDelete && tombstone) patch.deleted = true;
-      else patch.payload = normalizeEntryPayload(entityType, kind, payload, entity.payload as Record<string, unknown>);
-    }
-    writeError = (await run(database.from(spec.table).update(patch).eq(spec.pk, entityId))).error;
+    return ack('rejected', { errorCode: 'DB_ERROR' }, 500);
   }
-
-  if (writeError) {
-    if (ledgerFirst) await run(database.from('sync_operations').delete().eq('operation_id', operationId));
-    return ack('rejected', { errorCode: 'DB_ERROR', detail: writeError.message }, 500);
+  const result = data as Row;
+  if (!['accepted', 'duplicate', 'conflict', 'rejected'].includes(result.status)) {
+    return ack('rejected', { errorCode: 'DB_ERROR' }, 500);
   }
-
-  if (!ledgerFirst) {
-    const written = await ledger('accepted', revisionOut);
-    // Ошибка журнала запись не откатывает: ack остаётся accepted (иначе клиент соврёт сам себе),
-    // но LEDGER_WRITE_FAILED — сигнал: идемпотентность держится только на ALREADY_EXISTS/STALE_REVISION.
-    if (written.error) return ack('accepted', { revision: revisionOut, errorCode: 'LEDGER_WRITE_FAILED' });
-  }
-  return ack('accepted', { revision: revisionOut });
-}
-
-/**
- * update на entry приходит как {timestamp, notes} (src/utils/db.ts updateEntryDetailsTransaction)
- * → canonical occurredAt/notes. Слияние со старым payload обязательно: иначе из записи исчезают
- * substanceId/methodId/amount и восстановление не проходит isConsumptionEntry.
- */
-function normalizeEntryPayload(
-  entityType: string,
-  kind: string,
-  payload: Record<string, unknown>,
-  previous?: Record<string, unknown>,
-): Record<string, unknown> {
-  if (entityType !== 'entry' || kind !== 'update') return payload;
-  const merged: Record<string, unknown> = { ...(previous ?? {}), ...payload };
-  if (typeof payload.timestamp === 'string') merged.occurredAt = payload.timestamp;
-  delete merged.timestamp;
-  if (payload.notes === undefined) delete merged.notes;
-  return merged;
+  return ack(result.status, { revision: result.revision, errorCode: result.errorCode });
 }
 
 /** Наружу — один обработчик. Экспорт нужен только локальному smoke-прогону, дашборд его игнорирует. */
@@ -443,6 +350,21 @@ export async function route(req: Request): Promise<Response> {
   const { path, url } = routeOf(req);
   try {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+
+    if (req.method === 'GET' && path === '/api/account') {
+      // Only the signed launch data determines ownership. No diary data is read here.
+      try {
+        const auth = await authorize(req.headers.get('X-Telegram-Init-Data') ?? '');
+        const replay = await replayRejection(db(), auth);
+        if (replay) return json({ error: replay }, 401);
+        const response = json({ telegramId: String(auth.userId) });
+        response.headers.set('Cache-Control', 'private, no-store');
+        return response;
+      } catch (error) {
+        if (error instanceof AuthError) return json({ error: error.code }, 401);
+        throw error;
+      }
+    }
 
     if (req.method === 'GET') {
       // Маршруты данных — раньше широкого пинга. Пинг остаётся ответом на ЛЮБОЙ другой GET

@@ -1,6 +1,6 @@
 import type { EntrySyncRecord } from '../contracts/persistence';
 import type { OutboxOperation, SyncAcknowledgement } from '../contracts/sync';
-import { getTelegramWebApp } from '../integrations/telegram';
+import { accountTransport } from '../integrations/account';
 import {
   acknowledgeOutboxOperation,
   claimOutboxOperation,
@@ -45,15 +45,8 @@ export function parseTelegramAuthDate(raw: string): number | null {
   }
 }
 
-// Литеральные обращения к import.meta.env: Vite подставляет их на сборке.
-// Через `import.meta.env[name]` значение в прод-бандле не подставляется.
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
-const ALLOW_DEV_INITDATA = import.meta.env.VITE_ALLOW_DEV_INITDATA === '1';
-
 export function getSyncTransportConfig(): SyncTransportConfig | null {
-  const realInitData = getTelegramWebApp()?.initData?.trim() ?? '';
-  const initData = realInitData || (ALLOW_DEV_INITDATA ? 'dev-init-data' : '');
-  return API_BASE_URL && initData ? { apiBaseUrl: API_BASE_URL, initData } : null;
+  return accountTransport();
 }
 
 function isAcknowledgement(value: unknown, operation: OutboxOperation): value is SyncAcknowledgement {
@@ -68,6 +61,7 @@ function isAcknowledgement(value: unknown, operation: OutboxOperation): value is
 async function sendOperation(operation: OutboxOperation, config: SyncTransportConfig, signal?: AbortSignal): Promise<SyncAcknowledgement> {
   const response = await fetch(`${config.apiBaseUrl}/api/sync/operations`, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       'X-Telegram-Init-Data': config.initData,
@@ -116,9 +110,11 @@ export async function flushEntryOutbox(options: {
     .slice(0, options.limit ?? 20);
   let processed = 0;
 
-  for (const operation of operations) {
+  for (const { operationId } of operations) {
     if (options.signal?.aborted) return { status: 'paused', processed, errorCode: 'SYNC_ABORTED' };
-    await claimOutboxOperation(operation.operationId);
+    const operation = await claimOutboxOperation(operationId);
+    if (!operation) continue;
+    if (options.signal?.aborted) return { status: 'paused', processed, errorCode: 'SYNC_ABORTED' };
     const controller = new AbortController();
     const onOuterAbort = () => controller.abort();
     options.signal?.addEventListener('abort', onOuterAbort, { once: true });

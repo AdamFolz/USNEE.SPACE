@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,6 +35,15 @@ function renderProgress() {
 }
 
 describe('Progress summary', () => {
+  it('updates the visible summary when entries are restored', async () => {
+    mockedEntries.mockResolvedValue([]);
+    renderProgress();
+    await screen.findByText('Недостаточно данных. Добавь первую запись.');
+    mockedEntries.mockResolvedValue([{ ...baseEntry, id: 'restored', substanceId: 'meph', timestamp: Date.now() }]);
+    fireEvent(window, new Event('usnee:restored'));
+    expect(await screen.findByText('Мефедрон')).toBeInTheDocument();
+  });
+
   it('renders simple totals by days and substances', async () => {
     mockedEntries.mockResolvedValue([
       { ...baseEntry, id: '1', substanceId: 'meph', timestamp: Date.now() },

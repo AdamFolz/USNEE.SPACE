@@ -60,15 +60,15 @@ describe('Accounts page', () => {
 
   it('explains that accounts are optional and local', async () => {
     renderPage();
-    expect(await screen.findByText(/Аккаунтов нет/i)).toBeInTheDocument();
-    expect(screen.getByText(/Аккаунт пока локальный/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Папок пока нет/i)).toBeInTheDocument();
+    expect(screen.getByText(/Копии на устройстве/i)).toBeInTheDocument();
   });
 
   it('creates an account and marks it as current', async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.type(screen.getByLabelText(/Новый аккаунт/i), 'Основной');
-    await user.click(screen.getByRole('button', { name: /Создать аккаунт/i }));
+    await user.type(screen.getByLabelText(/Новая папка/i), 'Основной');
+    await user.click(screen.getByRole('button', { name: /Создать папку/i }));
 
     await waitFor(() => expect(putAccount).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('Основной')).toBeInTheDocument();
@@ -80,9 +80,9 @@ describe('Accounts page', () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('Основной');
-    await user.type(screen.getByLabelText(/Новый аккаунт/i), ' основной ');
+    await user.type(screen.getByLabelText(/Новая папка/i), ' основной ');
     expect(await screen.findByText(/Такое имя уже есть/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Создать аккаунт/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Создать папку/i })).toBeDisabled();
   });
 
   it('saves a copy and shows its summary', async () => {

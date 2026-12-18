@@ -1,3 +1,4 @@
+import { accountId } from '../integrations/account';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
@@ -8,6 +9,7 @@ import { buildBackupExport, parseBackupImport, runBackupImport, formatImportRepo
 import { SUBSTANCES } from '../constants/substances';
 import { AUTH_ERROR_CODES, getSyncTransportConfig } from '../services/outboxSync';
 import { restoreFromServer } from '../services/restoreSync';
+import { finalizeFirstSync, previewFirstSync, type FirstSyncPreview } from '../services/firstSync';
 import {
   UserRound,
   CloudUpload,
@@ -54,6 +56,59 @@ export default function Settings() {
   const [divergedCount, setDivergedCount] = useState(0);
   const [restoring, setRestoring] = useState(false);
   const [syncAuthErrorCode, setSyncAuthErrorCode] = useState<string | null>(null);
+  const [firstSync, setFirstSync] = useState<FirstSyncPreview | null>(null);
+  const [firstSyncBusy, setFirstSyncBusy] = useState(false);
+  const [firstSyncError, setFirstSyncError] = useState(false);
+  const [firstSyncRestored, setFirstSyncRestored] = useState(false);
+
+  const finishFirstSync = async (preview: FirstSyncPreview, upload: boolean, restore: boolean) => {
+    await finalizeFirstSync(preview, upload);
+    updateSettings({ syncReconciled: true, syncConsent: true, syncRestoreConsent: restore });
+    setFirstSync(null);
+  };
+
+  const handleSyncToggle = async (enabled: boolean) => {
+    if (!enabled || settings.syncReconciled) {
+      updateSettings({ syncConsent: enabled });
+      return;
+    }
+    const config = getSyncTransportConfig();
+    if (!config) return;
+    setFirstSyncBusy(true);
+    setFirstSyncError(false);
+    try {
+      const preview = await previewFirstSync(config);
+      if (preview.localCount || preview.serverCount) setFirstSync(preview);
+      else await finishFirstSync(preview, false, true);
+    } catch {
+      setFirstSyncError(true);
+    } finally {
+      setFirstSyncBusy(false);
+    }
+  };
+
+  const handleFirstSyncChoice = async (choice: 'restore' | 'send' | 'keep') => {
+    if (!firstSync) return;
+    setFirstSyncBusy(true);
+    setFirstSyncError(false);
+    try {
+      if (choice === 'restore') {
+        const config = getSyncTransportConfig();
+        if (!config || (await restoreFromServer({ config })).status !== 'ok') throw new Error('RESTORE_FAILED');
+        await refreshEntries();
+        setFirstSyncRestored(true);
+        if (firstSync.localCount) setFirstSync(await previewFirstSync(config));
+        else await finishFirstSync(firstSync, false, true);
+      } else {
+        await finishFirstSync(firstSync, choice === 'send', firstSyncRestored || firstSync.serverCount === 0);
+      }
+    } catch {
+      setFirstSync(null);
+      setFirstSyncError(true);
+    } finally {
+      setFirstSyncBusy(false);
+    }
+  };
 
   useEffect(() => {
     const onExpired = (event: Event) => {
@@ -194,12 +249,6 @@ export default function Settings() {
     setDeleteError('');
     try {
       await resetUserData();
-      updateSettings({
-        pinHash: undefined,
-        dailyLimit: undefined,
-        limitSubstance: undefined,
-        onboardingCompleted: false
-      });
       window.location.reload();
     } catch (err) {
       setDeleteStage(0);
@@ -209,28 +258,16 @@ export default function Settings() {
         if (window.confirm('Копию сохранить не удалось (хранилище переполнено?). Стереть данные без копии?\n\nВнимание: откат после удаления будет НЕдоступен. Перед продолжением лучше сначала сделать экспорт в файл.')) {
           try {
             await resetUserData({ forceWithoutBackup: true });
-            updateSettings({
-              pinHash: undefined,
-              dailyLimit: undefined,
-              limitSubstance: undefined,
-              onboardingCompleted: false
-            });
             window.location.reload();
-          } catch (forceErr) {
-            const fMsg = (forceErr as Error)?.message ?? '';
-            if (fMsg.startsWith('WIPE_BACKUP_SKIPPED_QUOTA_FULL')) {
-              window.alert('Данные стёрты. Без копии для отката — как было подтверждено.');
-              window.location.reload();
-              return;
-            }
-            setDeleteError('Не получилось удалить даже без копии: браузер не дал доступ к базе. Данные на месте.');
+          } catch {
+            setDeleteError('Не удалось завершить очистку. Проверь данные и настройки после перезапуска.');
           }
         }
         // Отказ от второго диалога — данные не тронуты, состояние кнопки сброшено выше.
         return;
       }
       setDeleteError(
-        'Не получилось удалить: браузер не дал доступ к базе. Данные на месте — попробуй закрыть другие вкладки приложения.'
+        'Не удалось завершить очистку. Проверь данные и настройки после перезапуска.'
       );
     }
   };
@@ -240,14 +277,14 @@ export default function Settings() {
       const restored = await restoreWipeBackup();
       setWipeBackupAt(null);
       setWipeBackupRefreshKey((k) => k + 1);
-      window.alert(restored > 0 ? `Восстановлено записей: ${restored}` : 'Копия пуста — восстанавливать нечего.');
+      window.alert(restored > 0 ? `Восстановлено записей: ${restored}` : 'Нет новых данных для восстановления.');
       if (restored > 0 && !settings.pinHash) {
         // PIN-хэш не входит в дамп (это не утечка через экспорт/копию) — после вайпа блокировки нет.
         window.alert('Блокировка PIN снята (хэш PIN не переносится копией) — задай PIN заново в Настройках, если нужна защита.');
       }
       window.location.reload();
     } catch {
-      window.alert('Не получилось восстановить: версия копии не совпадает с текущим форматом.');
+      window.alert('Не удалось восстановить данные. Проверь свободное место и версию приложения.');
     }
   };
 
@@ -309,10 +346,10 @@ export default function Settings() {
       <Surface className="flex items-center gap-3 p-4">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-usnee-surface2 text-usnee-text2"><UserRound className="h-5 w-5" /></div>
         <div className="min-w-0 flex-1">
-          <p className="text-title-md">Аккаунт</p>
-          <p className="mt-1 text-body-sm text-usnee-text2">Имя и сохранённые копии. Не обязателен — данные и так на устройстве.</p>
+          <p className="text-title-md">{accountId() ? 'Аккаунт Telegram' : 'Локальный дневник'}</p>
+          <p className="mt-1 text-body-sm text-usnee-text2">{accountId() ? `ID ${accountId()} · Локальные копии` : 'Копии на устройстве. Для входа открой Mini App в Telegram.'}</p>
         </div>
-        <Button variant="ghost" iconOnly aria-label="Открыть аккаунты" onClick={() => navigate('/accounts')}><ChevronRight className="h-5 w-5" /></Button>
+        <Button variant="ghost" iconOnly aria-label="Открыть локальные копии" onClick={() => navigate('/accounts')}><ChevronRight className="h-5 w-5" /></Button>
       </Surface>
 
       <Surface className="p-4">
@@ -324,27 +361,45 @@ export default function Settings() {
             <p className="text-title-md">Синхронизация</p>
             <p className="mt-1 text-body-sm text-usnee-text2">
               {!syncConfig
-                ? 'Выключена: сервера пока нет. Записи остаются на устройстве.'
+                ? 'Для синхронизации войди через Telegram. Записи пока остаются на устройстве.'
                 : settings.syncConsent === true
-                  ? `Включена: ${syncConfig.apiBaseUrl}. Статус — только после ответа сервера.`
+                  ? `Включена для Telegram ID ${accountId()}.`
                   : 'Доступна: записи будут уходить на сервер только после твоего согласия.'}
             </p>
           </div>
         </div>
         {syncConfig && (
           <label className="mt-3 flex items-center justify-between gap-3 border-t border-usnee-surface2 pt-3">
-            <span className="text-body-sm text-usnee-text">Отправлять записи на сервер</span>
+            <span className="text-body-sm text-usnee-text">Отправлять записи и получать недостающие</span>
             <input
               type="checkbox"
               className="h-5 w-5 accent-[var(--usnee-brand,#6C7CFF)]"
               checked={settings.syncConsent === true}
-              onChange={(event) => updateSettings({ syncConsent: event.target.checked })}
+              disabled={firstSyncBusy}
+              onChange={(event) => void handleSyncToggle(event.target.checked)}
             />
           </label>
         )}
-        {syncConfig && settings.syncConsent === true && (
+        {firstSyncError && <p role="alert" className="mt-2 text-body-sm">Сверку не удалось завершить. Попробуй включить синхронизацию ещё раз.</p>}
+        {firstSync && (
+          <div className="mt-3 space-y-3 border-t border-usnee-surface2 pt-3">
+            <p className="text-body-sm">На сервере: {firstSync.serverCount}. На устройстве: {firstSync.localCount}. К отправке: {firstSync.uploadIds.length}.</p>
+            <div className="flex flex-wrap gap-2">
+              {firstSync.serverCount > 0 && !firstSyncRestored && (
+                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('restore')}>Дополнить с сервера</Button>
+              )}
+              {firstSync.uploadIds.length > 0 && (
+                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('send')}>Отправить {firstSync.uploadIds.length}</Button>
+              )}
+              {firstSync.localCount > 0 && (
+                <Button variant="secondary" disabled={firstSyncBusy} onClick={() => void handleFirstSyncChoice('keep')}>Оставить локальные</Button>
+              )}
+            </div>
+          </div>
+        )}
+        {syncConfig && settings.syncConsent === true && settings.syncRestoreConsent !== false && (
           <p className="mt-2 text-caption text-usnee-text3">
-            Синхронизация экспериментальная: сначала проверь на одной записи.
+            Недостающие записи загружаются при включении, запуске и возвращении сети. Правки на другом устройстве не заменяют местные записи.
           </p>
         )}
         {syncConfig && settings.syncConsent === true && (
@@ -365,6 +420,7 @@ export default function Settings() {
                   window.alert('С сервера забрать не удалось: локально ничего не изменилось. Попробуй позже.');
                   return;
                 }
+                updateSettings({ syncRestoreConsent: true });
                 await refreshEntries();
                 window.alert(result.restored > 0
                   ? `Восстановлено ${formatCountRu(result.restored, DIVERGED_COUNT_FORMS)} — это записи, которых не было на этом устройстве. Существующие не изменены.`
@@ -397,7 +453,11 @@ export default function Settings() {
               <div key={operation.operationId} className="rounded-lg bg-usnee-surface2 p-3">
                 <p className="text-body-sm font-bold text-usnee-text">Запись «{entryName}» не отправляется</p>
                 <p className="mt-0.5 text-caption text-usnee-text2">
-                  Сервер отклонил изменение ({operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.
+                  {operation.blocked?.errorCode === 'IMPORT_REVIEW'
+                    ? 'Операция из копии. Проверь аккаунт Telegram и источник файла перед отправкой.'
+                    : operation.blocked?.errorCode === 'SYNC_REVIEW'
+                      ? 'Изменение осталось на устройстве после сверки.'
+                      : `Сервер отклонил изменение (${operation.blocked?.errorCode ?? 'ОШИБКА'}). Данные целы на устройстве.`}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {/* В blocked попадают только терминальные ack'и сервера (rejected/conflict):
@@ -409,7 +469,7 @@ export default function Settings() {
                       onClick={() => void handleResumeBlocked(operation.operationId)}
                       className="min-h-11 rounded-lg border border-usnee-border bg-usnee-surface px-4 text-body-sm font-bold text-usnee-text transition-colors hover:border-usnee-borderStrong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
                     >
-                      Повторить
+                      {['IMPORT_REVIEW', 'SYNC_REVIEW'].includes(operation.blocked?.errorCode ?? '') ? 'Отправить в текущий аккаунт' : 'Повторить'}
                     </button>
                   )}
                   <button
@@ -596,7 +656,7 @@ export default function Settings() {
           {wipeBackupAt && (
             <div className="space-y-2 rounded-lg bg-usnee-surface2 p-3">
               <p className="text-xs text-usnee-text2">
-                Данные стёрты. Копия для отката сохранена в приложении до следующего удаления. Она занимает место и видна
+                Копия от {new Date(wipeBackupAt).toLocaleString('ru-RU')} сохранена в приложении. Восстановление добавит только недостающие данные. Копия видна
                 только на этом устройстве.
               </p>
               <div className="flex gap-2">

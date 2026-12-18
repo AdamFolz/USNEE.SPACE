@@ -1,3 +1,4 @@
+import { resetUserData } from '../utils/db';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -60,6 +61,7 @@ describe('PinLock', () => {
   });
 
   it('shows an error and registers a failure for a wrong pin', async () => {
+    setStore({ pinAttempts: 4 });
     mockedVerifyPin.mockResolvedValue(false);
     render(<PinLock pinHash="stored-hash" onUnlock={onUnlock} />);
     for (const digit of '9999') {
@@ -67,6 +69,7 @@ describe('PinLock', () => {
     }
     expect(await screen.findByText('Неверный PIN')).toBeInTheDocument();
     expect(store.current.registerPinFailure).toHaveBeenCalled();
+    expect(resetUserData).not.toHaveBeenCalled();
     expect(onUnlock).not.toHaveBeenCalled();
   });
 
@@ -95,7 +98,7 @@ describe('PinLock', () => {
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('Неверный PIN');
     expect(error).toHaveAttribute('aria-live', 'assertive');
-    expect(await screen.findByText('Попытка 1 из 5.')).toBeInTheDocument();
+    expect(await screen.findByText('Попытка 1.')).toBeInTheDocument();
   });
 
   it('labels the erase key for screen readers', () => {

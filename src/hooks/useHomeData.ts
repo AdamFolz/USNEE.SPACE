@@ -58,6 +58,10 @@ export function useHomeData() {
   const [request, setRequest] = useState(0);
   const snapshotRef = useRef<HomeDataState>(cachedSnapshot ?? initialState);
   const reload = useCallback(() => setRequest((value) => value + 1), []);
+  useEffect(() => {
+    window.addEventListener("usnee:restored", reload);
+    return () => window.removeEventListener("usnee:restored", reload);
+  }, [reload]);
 
   useEffect(() => {
     let active = true;

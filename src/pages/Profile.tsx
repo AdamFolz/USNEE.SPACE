@@ -1,3 +1,5 @@
+import { accountId } from '../integrations/account';
+import { accountKey } from '../integrations/account';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
@@ -99,7 +101,7 @@ export default function Profile() {
 
   // Load clean days from localStorage
   useEffect(() => {
-    const raw = localStorage.getItem('usnee-clean-days');
+    const raw = localStorage.getItem(accountKey('usnee-clean-days'));
     if (raw) {
       try {
         setCleanDays(JSON.parse(raw));
@@ -109,7 +111,7 @@ export default function Profile() {
 
   // Save clean days
   useEffect(() => {
-    localStorage.setItem('usnee-clean-days', JSON.stringify(cleanDays));
+    localStorage.setItem(accountKey('usnee-clean-days'), JSON.stringify(cleanDays));
   }, [cleanDays]);
 
   // Timer countdown
@@ -332,13 +334,13 @@ export default function Profile() {
         <div className="flex items-start justify-between gap-3 pr-14">
           <div>
             <h1 className="display text-title-xl text-usnee-text">Самоконтроль</h1>
-            <p className="mt-1 text-sm text-usnee-text2">Профиль · сон, настроение, лимиты</p>
+            <p className="mt-1 text-sm text-usnee-text2">{accountId() ? `Telegram · ID ${accountId()}` : 'Локальный дневник'}</p>
             <button
               type="button"
               onClick={() => navigate('/accounts')}
               className="mt-1 text-caption text-usnee-text3 underline decoration-usnee-border underline-offset-2 transition-colors hover:text-usnee-text"
             >
-              {activeAccount ? `Аккаунт «${activeAccount.name}»` : 'Аккаунт — по желанию'}
+              {activeAccount ? `Копии · ${activeAccount.name}` : 'Локальные копии'}
             </button>
           </div>
           <button

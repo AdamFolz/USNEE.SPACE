@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntrySyncRecord } from '../contracts/persistence';
 import type { OutboxOperation } from '../contracts/sync';
+import type { ConsumptionEntry } from '../types';
 import {
   closeDB,
   getDB,
@@ -444,4 +445,31 @@ describe('auth pause cycle — 401 → blocked → свежий initData → у�
     expect(operation).toMatchObject({ attempts: 1, lastErrorCode: 'VALIDATION_FAILED' });
     expect(operation?.nextAttemptAt).toBeDefined();
   });
+});
+
+it('advances the revision from create through two offline edits and deletion', async () => {
+  const { addEntry, updateEntryDetailsTransaction, deleteEntry } = await import('../utils/db');
+  await seed({ createdAt: '2026-01-01T00:00:00.000Z' });
+  await addEntry({ id: 'entry-1', timestamp: 1 } as ConsumptionEntry);
+  await updateEntryDetailsTransaction('entry-1', 2, 'first');
+  await updateEntryDetailsTransaction('entry-1', 3, 'second');
+  await deleteEntry('entry-1');
+
+  const sent: OutboxOperation[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    const operation = JSON.parse(String(init?.body)) as OutboxOperation;
+    sent.push(operation);
+    return jsonResponse(ackBody({ operationId: operation.operationId, revision: sent.length }));
+  });
+  for (let count = 0; count < 4; count++) {
+    expect(await flushEntryOutbox({ config, online: true })).toMatchObject({ status: 'complete', processed: 1 });
+  }
+  expect(sent.map(op => [op.kind, op.baseRevision])).toEqual([
+    ['create', 0], ['update', 1], ['update', 2], ['delete', 3]
+  ]);
+  expect(sent.slice(1, 3).map(op => op.payload)).toEqual([
+    expect.objectContaining({ notes: 'first' }), expect.objectContaining({ notes: 'second' })
+  ]);
+  expect(await getOutboxOperations()).toEqual([]);
+  expect(await getEntrySync('entry-1')).toMatchObject({ state: 'synced', revision: 4 });
 });
