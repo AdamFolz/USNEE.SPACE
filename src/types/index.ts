@@ -216,7 +216,6 @@ export interface UserSettings {
   /** Явное согласие на синхронизацию записей на сервер (GDPR Art. 9(2)(a)); отзыв останавливает отправку. */
   syncConsent?: boolean;
   syncReconciled?: boolean;
-  syncRestoreConsent?: boolean;
 }
 
 export interface TimerState {
