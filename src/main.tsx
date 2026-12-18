@@ -10,13 +10,13 @@ import './index.css';
 const root = document.getElementById('root')!;
 const renderer = ReactDOM.createRoot(root);
 
-async function start() {
+async function start(telegramSync = false) {
   lockAccount();
   try {
     const { default: App } = await import('./App');
     renderer.render(
       <React.StrictMode>
-        <ErrorBoundary><HashRouter><App /></HashRouter></ErrorBoundary>
+        <ErrorBoundary><HashRouter><App telegramSync={telegramSync} /></HashRouter></ErrorBoundary>
       </React.StrictMode>
     );
   } catch {
