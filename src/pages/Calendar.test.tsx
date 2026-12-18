@@ -36,6 +36,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Calendar', () => {
+  it('marks a restored entry without reopening the calendar', async () => {
+    mockedBetween.mockResolvedValue([]);
+    render(<Calendar />);
+    await flush();
+    mockedBetween.mockResolvedValue([{ ...base, id: 'restored', timestamp: new Date(2026, 8, 15, 12).getTime() }]);
+    fireEvent(window, new Event('usnee:restored'));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: /^15\b/ }));
+    expect(screen.getByText('Мефедрон')).toBeInTheDocument();
+  });
+
   it('renders month grid with caption and weekday headers', async () => {
     mockedBetween.mockResolvedValue([]);
     render(<Calendar />);
