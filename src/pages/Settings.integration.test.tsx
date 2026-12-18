@@ -46,15 +46,10 @@ vi.mock('../stores/appStore', () => {
   return { useAppStore, __storeState: state, __emit: emit };
 });
 
-import { getSyncTransportConfig } from '../services/outboxSync';
+import { prepareFirstSync } from '../services/firstSync';
 import { addEntry, getDB, getDueOutboxOperations, getEntries, getOutboxOperations, getWipeBackupInfo, resetUserData, restoreWipeBackup } from '../utils/db';
 import type { ConsumptionEntry } from '../types';
 import Settings from './Settings';
-
-vi.mock('../services/outboxSync', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../services/outboxSync')>(),
-  getSyncTransportConfig: vi.fn(() => null)
-}));
 
 // jsdom не умеет createObjectURL / reload (location неизменяем) — ставим до рендера.
 // Подменённый location восстанавливаем в afterAll: свежий Object.defineProperty тут
@@ -109,54 +104,30 @@ describe('Settings × db: удалить → восстановить (реал�
   });
 
   afterEach(() => {
-    vi.mocked(getSyncTransportConfig).mockReset();
     vi.restoreAllMocks();
   });
 
-  it('shows the comparison before authorizing an initial upload', async () => {
-    const user = userEvent.setup();
-    const { __storeState } = await vi.importMock<{ __storeState: { settings: { syncConsent?: boolean; syncReconciled?: boolean } } }>('../stores/appStore');
-    __storeState.settings.syncConsent = false;
-    __storeState.settings.syncReconciled = false;
-    vi.mocked(getSyncTransportConfig).mockReturnValue({ apiBaseUrl: 'https://api.example.test', initData: 'fixture' });
-    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ entries: [
+  it('automatically queues only entries missing from the server at first sync', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ entries: [
       { entryId: 'already-on-server', revision: 1, deleted: false }
     ] })));
     await addEntry(makeEntry('already-on-server'));
     await addEntry(makeEntry('local-before-sync'));
-    render(<MemoryRouter><Settings /></MemoryRouter>);
-
-    const toggle = screen.getByRole('checkbox', { name: 'Отправлять записи и получать недостающие' });
-    await user.click(toggle);
-    const send = await screen.findByRole('button', { name: 'Отправить 1' });
-    expect(toggle).not.toBeChecked();
     expect(await getOutboxOperations()).toEqual([]);
-    expect(fetch).toHaveBeenCalledTimes(1);
-
-    await user.click(send);
-    await waitFor(() => expect(toggle).toBeChecked());
+    await prepareFirstSync({ apiBaseUrl: 'https://api.example.test', initData: 'fixture' }, new AbortController().signal);
     expect(await getOutboxOperations()).toMatchObject([{ entityId: 'local-before-sync', kind: 'create', baseRevision: 0 }]);
   });
 
-  it('keeps preexisting operations out of the automatic queue when requested', async () => {
-    const user = userEvent.setup();
-    const { __storeState } = await vi.importMock<{ __storeState: { settings: { syncConsent?: boolean; syncReconciled?: boolean } } }>('../stores/appStore');
-    __storeState.settings.syncConsent = false;
-    __storeState.settings.syncReconciled = false;
-    vi.mocked(getSyncTransportConfig).mockReturnValue({ apiBaseUrl: 'https://api.example.test', initData: 'fixture' });
+  it('preserves the prior choice to hold an operation locally', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ entries: [] })));
     const entry = makeEntry('keep-local');
     await addEntry(entry);
+    const now = new Date().toISOString();
     await (await getDB()).add('outbox', {
       operationId: 'queued', entityId: entry.id, entityType: 'entry', kind: 'create', baseRevision: 0,
-      attempts: 0, createdAt: new Date().toISOString(), payload: { entryId: entry.id }
+      attempts: 0, createdAt: now, payload: { entryId: entry.id }, blocked: { blockedAt: now, errorCode: 'SYNC_REVIEW' }
     });
-    render(<MemoryRouter><Settings /></MemoryRouter>);
-
-    const toggle = screen.getByRole('checkbox', { name: 'Отправлять записи и получать недостающие' });
-    await user.click(toggle);
-    await user.click(await screen.findByRole('button', { name: 'Оставить локальные' }));
-    await waitFor(() => expect(toggle).toBeChecked());
+    await prepareFirstSync({ apiBaseUrl: 'https://api.example.test', initData: 'fixture' }, new AbortController().signal);
     expect(await getDueOutboxOperations(new Date().toISOString())).toEqual([]);
     expect(await getEntries()).toEqual([entry]);
   });
