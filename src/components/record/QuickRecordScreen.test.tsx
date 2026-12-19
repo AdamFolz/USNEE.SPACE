@@ -79,6 +79,17 @@ beforeEach(() => {
 });
 
 describe('QuickRecordScreen one-tap save', () => {
+  it('switches the recording zones with the injection route', async () => {
+    render(<MemoryRouter><QuickRecordScreen /></MemoryRouter>);
+    await userEvent.click(screen.getByRole('button', { name: 'В/М' }));
+    expect(await screen.findByRole('button', { name: 'Правая ягодица' })).toBeVisible();
+    expect(screen.queryByRole('tab', { name: 'кисти' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'В/В' }));
+    expect(screen.getByRole('tab', { name: 'ноги' })).toBeVisible();
+    expect(screen.queryByRole('tab', { name: 'шея' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Правая ягодица' })).not.toBeInTheDocument();
+  });
+
   it('persists immediately on Записать without a review step', async () => {
     render(<MemoryRouter><QuickRecordScreen /></MemoryRouter>);
 
