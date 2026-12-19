@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { UserSettings } from './types';
 import { useAppStore } from './stores/appStore';
 import { initDB } from './utils/db';
@@ -170,6 +170,7 @@ function App({ telegramSync = false }: { telegramSync?: boolean }) {
         <Route path="/partials" element={<Partials />} />
         <Route path="/sites" element={<InjectionMap />} />
         <Route path="/accounts" element={<Accounts />} />
+        <Route path="*" element={<Navigate to={startParamToPath(getTelegramStartParam())} replace />} />
       </Routes>
     </Layout>
   );

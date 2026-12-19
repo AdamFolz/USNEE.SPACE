@@ -145,6 +145,7 @@ body {
   .nav-links { display: none; }
 }
 
+
 /* ============ PROGRESS BAR ============ */
 #progressBar {
   position: fixed;
@@ -693,6 +694,37 @@ footer p {
   .manifesto, .features, .how, .quote-section, .cta-section { padding-block: 72px; }
   .features, .how { gap: 32px; }
 }
+.hero, .manifesto {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 300px);
+  justify-items: start;
+  align-items: center;
+  gap: clamp(24px, 6vw, 88px);
+  min-height: auto;
+  padding: clamp(96px, 12vh, 132px) max(24px, calc((100% - 1120px) / 2)) 56px;
+  text-align: left;
+  background: radial-gradient(ellipse at 75% 48%, rgba(201, 79, 79, .13), transparent 58%);
+}
+.manifesto { padding-block: 42px 64px; }
+.hero-copy { display: grid; gap: 20px; }
+.hero-copy .hero-actions, .manifesto .hero-actions { justify-content: flex-start; }
+.hero-copy .hero-sub { margin-inline: 0; }
+.screen-preview {
+  display: block;
+  width: min(100%, 300px);
+  max-height: 460px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-hero);
+  object-fit: cover;
+  object-position: top;
+  box-shadow: var(--shadow-hero);
+}
+@media (max-width: 720px) {
+  .hero, .manifesto { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+  .hero { padding-top: 84px; }
+  .hero-copy .hero-actions, .manifesto .hero-actions { justify-content: center; }
+  .screen-preview { max-height: 340px; width: min(100%, 238px); }
+}
 </style>
 </head>
 <body>
@@ -719,6 +751,7 @@ footer p {
 
   <!-- ============ HERO ============ -->
   <section class="section hero" data-stage="0" id="top" aria-label="USNEE — главная">
+    <div class="hero-copy">
     <h1 data-reveal data-delay="2">Личный дневник<br /><em>в Telegram</em></h1>
     <p class="hero-sub" data-reveal data-delay="3">
       Записывай вещество, количество, способ употребления и время. Можно добавить заметку.
@@ -729,13 +762,21 @@ footer p {
         Открыть в Telegram
       </a>
     </div>
+    </div>
+    <img class="screen-preview" src="./screens/diary.png" alt="Дневник USNEE после входа" data-reveal data-delay="2" />
   </section>
 
   <!-- ============ MANIFESTO ============ -->
   <section class="section manifesto" data-stage="1" id="manifesto" aria-label="Журнал">
+    <div class="hero-copy">
     <h2 data-reveal data-delay="1">
       В журнале можно открыть прошлые записи, а в календаре посмотреть, <em>в какие дни ты их делал.</em>
     </h2>
+    <div class="hero-actions" data-reveal>
+      <a class="btn btn-primary" href="#features">Что есть в USNEE</a>
+    </div>
+    </div>
+    <img class="screen-preview" src="./screens/journal.png" alt="Журнал USNEE со сводкой по записям" loading="lazy" data-reveal />
   </section>
 
   <!-- ============ FEATURES ============ -->

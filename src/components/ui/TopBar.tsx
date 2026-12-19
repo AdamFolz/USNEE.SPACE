@@ -9,9 +9,10 @@ export interface TopBarProps {
   onBack?: () => void;
   action?: ReactNode;
   className?: string;
+  compact?: boolean;
 }
 
-export function TopBar({ title, eyebrow, onBack, action, className }: TopBarProps) {
+export function TopBar({ title, eyebrow, onBack, action, className, compact }: TopBarProps) {
   return (
     <header className={cx('flex min-h-14 items-center gap-3 pr-14', className)}>
       {onBack && (
@@ -21,7 +22,7 @@ export function TopBar({ title, eyebrow, onBack, action, className }: TopBarProp
       )}
       <div className="min-w-0 flex-1">
         {eyebrow && <p className="text-caption uppercase tracking-[.14em] text-usnee-text3">{eyebrow}</p>}
-        <h1 className="display truncate text-title-xl text-usnee-text">{title}</h1>
+        <h1 className={cx('display truncate text-usnee-text', compact ? 'text-title-md' : 'text-title-xl')}>{title}</h1>
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </header>

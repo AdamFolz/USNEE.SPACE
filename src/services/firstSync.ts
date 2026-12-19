@@ -59,7 +59,9 @@ export async function prepareFirstSync(config: SyncTransportConfig, signal: Abor
       payload: {
         entryId: entry.id, substanceId: entry.substanceId, substanceName: entry.substanceName, methodId: entry.methodId,
         amount: { value: entry.dose, unit: entry.doseUnit }, occurredAt: new Date(entry.timestamp).toISOString(), alone: entry.alone,
-        batchId: entry.batchId, notes: entry.notes, siteId: entry.siteId, injectionSite: entry.injectionSite
+        batchId: entry.batchId, notes: entry.notes, siteId: entry.siteId, injectionSite: entry.injectionSite,
+        ...(entry.methodId === 'inject' && typeof entry.methodDetails?.route === 'string'
+          ? { injectionRoute: entry.methodDetails.route } : {})
       }
     };
     await outbox.add(operation);

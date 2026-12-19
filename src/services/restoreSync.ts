@@ -58,7 +58,10 @@ function toEntry(record: ServerEntryRecord, knownSiteIds: ReadonlySet<string>): 
   return {
     id: payload.entryId, substanceId: payload.substanceId, substanceName: payload.substanceName,
     methodId: payload.methodId, timestamp, dose: payload.amount.value, doseUnit: payload.amount.unit,
-    methodDetails: injectionSite ? { site: injectionSite } : {}, notes: payload.notes, batchId: payload.batchId, alone: payload.alone === true,
+    methodDetails: {
+      ...(injectionSite ? { site: injectionSite } : {}),
+      ...(payload.methodId === 'inject' && typeof payload.injectionRoute === 'string' ? { route: payload.injectionRoute } : {})
+    }, notes: payload.notes, batchId: payload.batchId, alone: payload.alone === true,
     ...(siteId ? { siteId } : {}),
     ...(injectionSite ? { injectionSite } : {}),
     createdAt: updatedAt, updatedAt

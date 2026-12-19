@@ -3,7 +3,7 @@ import { ChevronDown, ListPlus, Save } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { QuickRecordDraft } from '../../domain/record';
 import { findRecentDuplicate, lastRecordContextFromEntry, parseRecordAmount, validateRecordDraft } from '../../domain/record';
-import { createInjectionSite, getSiteBoard, type SiteBoard } from '../../domain/injectionSites';
+import { createInjectionSite, getSiteBoard, INJECTION_ROUTES, SITE_OPTIONS, SITE_ZONES_BY_ROUTE, type SiteBoard } from '../../domain/injectionSites';
 import type { SiteZoneId } from '../../types';
 import { useQuickRecordDefaults } from '../../hooks/useQuickRecordDefaults';
 import { clearFormDraft, loadFormDraft, saveFormDraft } from '../../pwa/draftStore';
@@ -40,6 +40,8 @@ function isDraftDirty(current: QuickRecordDraft, baseline: QuickRecordDraft, dra
     current.amountInput !== baseline.amountInput ||
     current.substanceId !== baseline.substanceId ||
     current.methodId !== baseline.methodId ||
+    current.methodDetails?.route !== baseline.methodDetails?.route ||
+    current.siteId !== baseline.siteId ||
     current.alone !== baseline.alone ||
     (current.notes ?? '') !== (baseline.notes ?? '') ||
     current.batchId !== baseline.batchId ||
@@ -83,10 +85,14 @@ export function QuickRecordScreen() {
 
   const current = draft ?? defaults.draft;
   const batch = current.batchId ? defaults.batch : null;
+  const injectionRoute = INJECTION_ROUTES.find(({ value }) => value === current.methodDetails?.route);
+  const siteZones = siteBoard?.zones.filter(({ zone }) => injectionRoute && SITE_ZONES_BY_ROUTE[injectionRoute.id].includes(zone.id)) ?? [];
+  const activeSiteZone = siteZones.find(({ zone }) => zone.id === siteZoneTab) ?? siteZones[0];
+  const activeSites = activeSiteZone?.sites.filter(({ site }) => !site.route || site.route === injectionRoute?.id) ?? [];
 
   useEffect(() => {
     let active = true;
-    void getSiteBoard().then((board) => { if (active) setSiteBoard(board); });
+    void getSiteBoard().then((board) => { if (active) setSiteBoard(board); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
   const errors = useMemo(() => validateRecordDraft(current, batch), [current, batch]);
@@ -125,6 +131,8 @@ export function QuickRecordScreen() {
     update({
       methodId: id,
       methodName: method?.name,
+      methodDetails: undefined,
+      siteId: undefined,
       amountInput: '',
       amountUnit: id === 'inject' ? 'мл' : 'мг'
     });
@@ -187,12 +195,23 @@ export function QuickRecordScreen() {
     setDuplicateOpen(false);
   };
 
-  const createCurrentSite = async () => {
-    const site = await createInjectionSite({ zoneId: siteZoneTab, label: siteLabel.trim() || undefined });
-    setSiteLabel('');
-    setDraft({ ...current, siteId: site.id });
-    saveFormDraft('quick-record', { ...current, siteId: site.id });
-    setSiteBoard(await getSiteBoard());
+  const selectSite = (id: string, label: string) => {
+    const selected = current.siteId !== id;
+    update({ siteId: selected ? id : undefined, methodDetails: { ...current.methodDetails, site: selected ? label : undefined } });
+  };
+
+  const createCurrentSite = async (label: string) => {
+    if (!activeSiteZone || !injectionRoute || !label) return;
+    const existing = activeSites.find(({ displayLabel }) => displayLabel === label);
+    if (existing) { selectSite(existing.site.id, label); return; }
+    try {
+      const site = await createInjectionSite({ zoneId: activeSiteZone.zone.id, route: injectionRoute.id, label });
+      setSiteLabel('');
+      selectSite(site.id, label);
+      setSiteBoard(await getSiteBoard());
+    } catch {
+      setSaveError('Не удалось добавить место');
+    }
   };
 
   const save = async (duplicateAcknowledged = false) => {
@@ -276,24 +295,23 @@ export function QuickRecordScreen() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pb-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-4">
         <TopBar
           title="Новая запись"
-          eyebrow={online ? 'Локально' : 'Без сети'}
+          eyebrow={online ? undefined : 'Без сети'}
+          compact
           onBack={requestLeave}
-        />
-        <div className="flex justify-end">
-          <Link
+          action={<Link
             to="/add/bulk"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-caption uppercase tracking-[.12em] text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-text"
           >
             <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />
-            Пачкой за день
-          </Link>
-        </div>
+            Пачкой
+          </Link>}
+        />
         {!online && (
           <InlineNotice tone="info" title="Работа без сети">
-            Запись сохранится на устройстве. Синхронизация появится после подключения сервера.
+            Запись сохранится на устройстве.
           </InlineNotice>
         )}
 
@@ -327,37 +345,58 @@ export function QuickRecordScreen() {
           )}
         </Surface>
 
-        {current.methodId === 'inject' && siteBoard && (
+        <div className="space-y-2">
+          <p className="px-1 text-caption uppercase text-usnee-text3">Способ</p>
+          <MethodPicker methods={METHODS} selectedId={current.methodId} onSelect={handleMethodSelect} />
+        </div>
+
+        {current.methodId === 'inject' && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Способ инъекции">
+            {INJECTION_ROUTES.map(({ id, label, value }) => (
+              <ChoiceChip key={id} selected={injectionRoute?.id === id} onClick={() => {
+                if (injectionRoute?.id === id) return;
+                setSiteZoneTab(SITE_ZONES_BY_ROUTE[id][0]);
+                setSiteLabel('');
+                update({ siteId: undefined, methodDetails: { ...current.methodDetails, route: value, site: undefined } });
+              }}>{label}</ChoiceChip>
+            ))}
+          </div>
+        )}
+
+        {current.methodId === 'inject' && activeSiteZone && (
           <Surface className="space-y-3 p-4">
             <div>
               <h2 className="text-body-sm font-bold">Место записи</h2>
               <p className="text-caption text-usnee-text3">Выбери точку, если хочешь отмечать её в дневнике.</p>
             </div>
             <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Зоны места">
-              {siteBoard.zones.map(({ zone }) => (
+              {siteZones.map(({ zone }) => (
                 <button
                   key={zone.id}
                   type="button"
                   role="tab"
-                  aria-selected={siteZoneTab === zone.id}
+                  aria-selected={activeSiteZone.zone.id === zone.id}
                   onClick={() => setSiteZoneTab(zone.id)}
-                  className={`min-h-11 shrink-0 rounded-full border px-3 text-body-sm focus-visible:ring-2 focus-visible:ring-usnee-focus ${siteZoneTab === zone.id ? 'border-usnee-accent bg-usnee-accent/15 text-usnee-accent2' : 'border-usnee-border text-usnee-text2'}`}
+                  className={`min-h-11 shrink-0 rounded-full border px-3 text-body-sm focus-visible:ring-2 focus-visible:ring-usnee-focus ${activeSiteZone.zone.id === zone.id ? 'border-usnee-accent bg-usnee-accent/15 text-usnee-accent2' : 'border-usnee-border text-usnee-text2'}`}
                 >
                   {zone.label}
                 </button>
               ))}
             </div>
             <div role="tabpanel" className="flex flex-wrap gap-2">
-              {siteBoard.zones.find(({ zone }) => zone.id === siteZoneTab)?.sites.map(({ site, displayLabel, usage }) => (
+              {activeSites.map(({ site, displayLabel, usage }) => (
                 <button
                   key={site.id}
                   type="button"
                   aria-pressed={current.siteId === site.id}
-                  onClick={() => update({ siteId: current.siteId === site.id ? undefined : site.id })}
+                  onClick={() => selectSite(site.id, displayLabel)}
                   className={`min-h-11 rounded-lg border px-3 text-body-sm focus-visible:ring-2 focus-visible:ring-usnee-focus ${current.siteId === site.id ? 'border-usnee-accent bg-usnee-accent/15 text-usnee-accent2' : 'border-usnee-border bg-usnee-surface2 text-usnee-text'}`}
                 >
                   {displayLabel}<span className="ml-2 text-caption text-usnee-text3">{usage.uses}</span>
                 </button>
+              ))}
+              {SITE_OPTIONS[activeSiteZone.zone.id]?.filter(label => !activeSites.some(({ displayLabel }) => displayLabel === label)).map(label => (
+                <ChoiceChip key={label} selected={false} onClick={() => void createCurrentSite(label)}>{label}</ChoiceChip>
               ))}
               <input
                 value={siteLabel}
@@ -368,27 +407,18 @@ export function QuickRecordScreen() {
               />
               <button
                 type="button"
-                onClick={() => void createCurrentSite()}
+                onClick={() => void createCurrentSite(siteLabel.trim())}
                 disabled={siteLabel.trim().length === 0}
                 className="min-h-11 rounded-lg border border-dashed border-usnee-border px-3 text-body-sm text-usnee-text2 focus-visible:ring-2 focus-visible:ring-usnee-focus"
               >
                 Добавить точку
               </button>
             </div>
-            {siteBoard.orphanUsages.length > 0 && (
+            {Boolean(siteBoard?.orphanUsages.length) && (
               <p className="text-caption text-usnee-text3">Есть записи с точками, которых больше нет в справочнике.</p>
             )}
           </Surface>
         )}
-
-        <div className="space-y-2">
-          <p className="px-1 text-caption uppercase text-usnee-text3">Способ</p>
-          <MethodPicker
-            methods={METHODS}
-            selectedId={current.methodId}
-            onSelect={handleMethodSelect}
-          />
-        </div>
 
         <AmountDisplay
           value={current.amountInput}

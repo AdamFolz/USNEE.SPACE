@@ -56,7 +56,9 @@ export function prepareRecordCommand(draft: QuickRecordDraft, batch?: Batch | nu
       batchMovementOperationId: movement ? operationId : undefined, notes: entry.notes,
       // Место инъекции: без этих полей восстановление на другом устройстве теряло выбор точки.
       ...(entry.siteId ? { siteId: entry.siteId } : {}),
-      ...(entry.injectionSite ? { injectionSite: entry.injectionSite } : {})
+      ...(entry.injectionSite ? { injectionSite: entry.injectionSite } : {}),
+      ...(entry.methodId === 'inject' && typeof entry.methodDetails.route === 'string'
+        ? { injectionRoute: entry.methodDetails.route } : {})
     },
     createdAt: isoNow, attempts: 0
   };
