@@ -25,7 +25,7 @@ describe('MethodPicker', () => {
     expect(screen.getByRole('button', { name: 'Инъекция' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Курение' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Перорально' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Нюхать' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Интраназально' })).toBeInTheDocument();
     tiles.forEach((tile) => expect(tile.querySelector('svg')).not.toBeNull());
   });
 
@@ -38,7 +38,7 @@ describe('MethodPicker', () => {
   it('marks the selected method with aria-pressed', () => {
     renderPicker({ selectedId: 'inject' });
     expect(screen.getByRole('button', { name: 'Инъекция' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Нюхать' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Интраназально' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('uses a high-contrast selected state regardless of substance color', () => {
