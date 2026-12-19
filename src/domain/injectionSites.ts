@@ -11,7 +11,7 @@
  * состояние нельзя перевести в совет «избегай» — формулировки для экрана выбираются
  * по `docs/ui-terms.md` («Новая сущность»), запрет 1 и запрет 2.
  */
-import type { ConsumptionEntry, InjectionSite, SiteZoneId } from '../types';
+import type { ConsumptionEntry, InjectionRoute, InjectionSite, SiteZoneId } from '../types';
 import {
   deleteInjectionSite,
   getEntries,
@@ -36,11 +36,30 @@ export const SITE_ZONES: readonly SiteZone[] = [
   { id: 'elbows', label: 'локтевые сгибы' },
   { id: 'hands', label: 'кисти' },
   { id: 'upper-arms', label: 'плечи' },
+  { id: 'thighs', label: 'бёдра' },
+  { id: 'glutes', label: 'ягодицы' },
+  { id: 'legs', label: 'ноги' },
   { id: 'neck', label: 'шея' },
   { id: 'groin', label: 'пах' },
   { id: 'feet', label: 'стопы' },
   { id: 'other', label: 'другое' }
 ];
+
+export const SITE_ZONES_BY_ROUTE: Record<InjectionRoute, readonly SiteZoneId[]> = {
+  iv: ['forearms', 'elbows', 'hands', 'legs', 'other'],
+  im: ['glutes', 'upper-arms', 'thighs', 'other']
+};
+
+export const SITE_OPTIONS: Partial<Record<SiteZoneId, readonly string[]>> = {
+  glutes: ['Левая ягодица', 'Правая ягодица'],
+  'upper-arms': ['Левое плечо', 'Правое плечо'],
+  thighs: ['Левое бедро', 'Правое бедро']
+};
+
+export const INJECTION_ROUTES = [
+  { id: 'iv', label: 'В/В', value: 'в/в (внутривенно)' },
+  { id: 'im', label: 'В/М', value: 'в/м (внутримышечно)' }
+] as const;
 
 const ZONE_BY_ID = new Map<SiteZoneId, SiteZone>(SITE_ZONES.map((zone) => [zone.id, zone]));
 
@@ -63,8 +82,8 @@ const LEGACY_SITE_ZONES: Record<string, SiteZoneId> = {
   'вена локтя': 'elbows',
   'вена кисти': 'hands',
   'вена стопы': 'feet',
-  'бедро': 'other',
-  'ягодица': 'other',
+  'бедро': 'thighs',
+  'ягодица': 'glutes',
   'дельта (плечо)': 'upper-arms',
   'живот': 'other',
   'рука': 'forearms'
@@ -168,6 +187,7 @@ export async function findInjectionSite(id: string | undefined | null): Promise<
 
 export interface CreateInjectionSiteInput {
   zoneId: SiteZoneId;
+  route?: InjectionRoute;
   label?: string;
   /** Для детерминированных тестов и будущего sync: id создаётся до записи (ADR 0001 §1). */
   id?: string;
@@ -180,6 +200,7 @@ export async function createInjectionSite(input: CreateInjectionSiteInput): Prom
   const site: InjectionSite = {
     id: input.id ?? createUuid(),
     zoneId: input.zoneId,
+    ...(input.route ? { route: input.route } : {}),
     label: input.label?.trim() || undefined,
     createdAt: now,
     updatedAt: now
