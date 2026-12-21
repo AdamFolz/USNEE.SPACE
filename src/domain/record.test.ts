@@ -116,9 +116,9 @@ describe('resolveQuickRecordDefaults', () => {
     expect(resolveQuickRecordDefaults({ batchId: 'zzz' }, context, lastEntry(), active).batch).toBeNull();
   });
 
-  it('carries the injection site into method details', () => {
+  it('does not silently copy a past site into a new record', () => {
     const { draft } = resolveQuickRecordDefaults({}, { ...context, injectionSite: 'Вена локтя' }, lastEntry(), null);
-    expect(draft.methodDetails).toEqual({ site: 'Вена локтя' });
+    expect(draft.methodDetails).toBeUndefined();
   });
 });
 

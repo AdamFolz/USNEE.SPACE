@@ -65,10 +65,15 @@ export type SiteZoneId =
   | 'elbows'
   | 'hands'
   | 'upper-arms'
+  | 'thighs'
+  | 'glutes'
+  | 'legs'
   | 'neck'
   | 'groin'
   | 'feet'
   | 'other';
+
+export type InjectionRoute = 'iv' | 'im';
 
 /**
  * Точка инъекции в справочнике. Только факты: привязка к зоне, имя, время создания.
@@ -77,6 +82,7 @@ export type SiteZoneId =
 export interface InjectionSite {
   id: string;
   zoneId: SiteZoneId;
+  route?: InjectionRoute;
   /** Пользовательская подпись точки («левое предплечье»). Пусто — подпись зоны. */
   label?: string;
   createdAt: number;

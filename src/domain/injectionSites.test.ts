@@ -27,7 +27,7 @@ describe('зоны карты мест', () => {
   it('список зон покрывает SiteZoneId без дублей и с непустыми подписями', () => {
     const ids = SITE_ZONES.map((zone) => zone.id);
     expect(new Set(ids).size).toBe(ids.length);
-    const all: SiteZoneId[] = ['forearms', 'elbows', 'hands', 'upper-arms', 'neck', 'groin', 'feet', 'other'];
+    const all: SiteZoneId[] = ['forearms', 'elbows', 'hands', 'upper-arms', 'thighs', 'glutes', 'legs', 'neck', 'groin', 'feet', 'other'];
     expect([...all].sort()).toEqual([...ids].sort());
     for (const zone of SITE_ZONES) {
       expect(zone.label.trim().length).toBeGreaterThan(0);

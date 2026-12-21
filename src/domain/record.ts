@@ -166,8 +166,6 @@ export function resolveQuickRecordDefaults(
   const amountUnit = route.amountUnit ?? (prefillFromLast && last
     ? last.doseUnit
     : lastContext?.amountUnit ?? (methodId === 'inject' ? 'мл' : last?.doseUnit ?? 'мг'));
-  const lastSite = typeof last?.methodDetails?.site === 'string' ? last.methodDetails.site : last?.injectionSite;
-  const injectionSite = lastContext?.injectionSite ?? lastSite;
   return {
     batch,
     draft: {
@@ -181,7 +179,7 @@ export function resolveQuickRecordDefaults(
       occurredAt: Date.now(),
       alone: route.alone ?? true,
       notes: route.notes,
-      methodDetails: injectionSite ? { ...(route.methodDetails ?? {}), site: injectionSite } : route.methodDetails
+      methodDetails: route.methodDetails
     }
   };
 }
