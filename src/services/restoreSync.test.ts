@@ -95,14 +95,14 @@ describe('restoreFromServer — мерж-дополнение (ADR 0004)', () =>
     await database.put('injectionSites', { id: 's-known', zoneId: 'upper-arms', label: 'плечо', createdAt: 1, updatedAt: 1 });
     stubFetch({
       entries: [
-        serverRecord('k1', { payload: { ...serverRecord('k1').payload, siteId: 's-known', injectionSite: 'плечо' } }),
+        serverRecord('k1', { payload: { ...serverRecord('k1').payload, methodId: 'inject', siteId: 's-known', injectionSite: 'плечо', injectionRoute: 'в/м (внутримышечно)' } }),
         serverRecord('k2', { payload: { ...serverRecord('k2').payload, siteId: 's-missing' } })
       ]
     });
     expect((await restoreFromServer({ config })).restored).toBe(2);
     expect((await getEntryById('k1'))?.siteId).toBe('s-known');
     expect((await getEntryById('k1'))?.injectionSite).toBe('плечо');
-    expect((await getEntryById('k1'))?.methodDetails).toEqual({ site: 'плечо' });
+    expect((await getEntryById('k1'))?.methodDetails).toEqual({ site: 'плечо', route: 'в/м (внутримышечно)' });
     // Висячая ссылка на неизвестную точку не восстанавливается.
     expect((await getEntryById('k2'))?.siteId).toBeUndefined();
   });
