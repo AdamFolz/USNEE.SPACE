@@ -1,3 +1,4 @@
+import { RabbitEye } from './RabbitEye';
 import { accountKey } from '../integrations/account';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -187,10 +188,13 @@ export default function Home() {
   if (showColdSkeleton) {
     return (
       <div className="flex flex-col gap-5 pb-24">
-        <HomeHeader
-          now={now}
-          status={<SyncStatus online={online} state="local-only" />}
-        />
+        <div className="rabbit-header">
+          <HomeHeader
+            now={now}
+            status={<SyncStatus online={online} state="local-only" />}
+          />
+          <RabbitEye />
+        </div>
         <HomeSkeleton />
       </div>
     );
@@ -198,10 +202,13 @@ export default function Home() {
 
   return (
     <div className="flex flex-col gap-5 pb-24">
-      <HomeHeader
-        now={now}
-        status={<SyncStatus online={online} state="local-only" />}
-      />
+      <div className="rabbit-header">
+        <HomeHeader
+          now={now}
+          status={<SyncStatus online={online} state="local-only" />}
+        />
+        <RabbitEye />
+      </div>
 
       {data.status === 'error' && (
         <InlineNotice tone="danger" title="Что-то пошло не так">

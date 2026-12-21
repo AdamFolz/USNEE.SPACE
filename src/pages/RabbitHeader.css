@@ -1,0 +1,44 @@
+.rabbit-header {
+  position: relative;
+  container-type: inline-size;
+}
+.rabbit-header > header {
+  padding-right: 0;
+}
+.rabbit-header > header > div {
+  padding-right: 48px;
+}
+.rabbit-header header > div > p:first-child {
+  font: 800 15px var(--font-display);
+  letter-spacing: -.05em;
+  color: var(--color-text-primary);
+}
+.rabbit-header header > p:first-of-type {
+  color: var(--color-brand-accent);
+  margin-top: 21px;
+  font-size: clamp(10px, 3cqw, 12px);
+}
+.rabbit-header header h1.display {
+  max-width: 63%;
+  letter-spacing: -.04em;
+  font-size: clamp(18px, 5.85cqw, 34px);
+  line-height: 1.25;
+}
+.rabbit-header header > p:last-child {
+  max-width: min(60%, 20rem);
+}
+.rabbit-eye {
+  width: 41%;
+  max-width: 200px;
+  position: absolute;
+  right: -2%;
+  top: 61%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: color-mix(in srgb, var(--color-brand-accent) 62%, white);
+  background: radial-gradient(ellipse, transparent 12%, color-mix(in srgb, var(--color-brand-accent) 20%, transparent) 28%, transparent 70%);
+  filter: drop-shadow(0 0 4px var(--color-brand-accent));
+}
+.rabbit-eye path:last-of-type {
+  color: white;
+}
