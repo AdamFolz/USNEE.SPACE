@@ -85,9 +85,11 @@ export function initTelegramMiniApp(): boolean {
   if (!webApp) return false;
 
   webApp.expand?.();
-  const theme = webApp.themeParams ?? {};
-  webApp.setHeaderColor?.(theme.secondary_bg_color ?? theme.bg_color ?? DEFAULT_SURFACE);
-  webApp.setBackgroundColor?.(theme.bg_color ?? theme.secondary_bg_color ?? DEFAULT_SURFACE);
+  if (!document.documentElement.dataset.theme) {
+    const theme = webApp.themeParams ?? {};
+    webApp.setHeaderColor?.(theme.secondary_bg_color ?? theme.bg_color ?? DEFAULT_SURFACE);
+    webApp.setBackgroundColor?.(theme.bg_color ?? theme.secondary_bg_color ?? DEFAULT_SURFACE);
+  }
   webApp.ready?.();
   return true;
 }

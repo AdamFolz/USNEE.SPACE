@@ -1,3 +1,4 @@
+import { ThemeCatalog } from '../components/ThemeCatalog';
 import { DiaryRoadmap } from '../components/DiaryRoadmap';
 import { accountId } from '../integrations/account';
 import { useState, useEffect } from 'react';
@@ -281,6 +282,7 @@ export default function Settings() {
   return (
     <div className="space-y-6 pb-8">
       <h1 className="text-2xl font-bold text-usnee-text">Настройки</h1>
+      <ThemeCatalog />
 
       <Surface variant="glass" className="flex items-center gap-3 p-4">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-usnee-brand/15 text-usnee-brand"><BookOpen className="h-5 w-5" /></div>

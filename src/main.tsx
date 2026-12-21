@@ -6,6 +6,9 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { setupPwaUpdates } from './pwa/setupUpdates';
 import { AccountGate } from './components/AccountGate';
 import './index.css';
+import { initTheme } from './components/ThemeCatalog';
+
+initTheme();
 
 const root = document.getElementById('root')!;
 const renderer = ReactDOM.createRoot(root);
