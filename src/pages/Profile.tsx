@@ -353,6 +353,11 @@ export default function Profile() {
           </button>
         </div>
 
+        <button type="button" onClick={() => navigate('/settings')}
+          className="flex min-h-12 w-full items-center justify-between rounded-lg border border-usnee-border bg-usnee-surface px-4 py-3 text-left text-sm font-semibold text-usnee-text">
+          Синхронизация с Telegram <span aria-hidden="true">→</span>
+        </button>
+
         {/* Трекер сна */}
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">

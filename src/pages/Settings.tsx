@@ -1,6 +1,6 @@
 import { ThemeCatalog } from '../components/ThemeCatalog';
 import { DiaryRoadmap } from '../components/DiaryRoadmap';
-import { accountId } from '../integrations/account';
+import { accountId, telegramLaunch } from '../integrations/account';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
@@ -282,39 +282,37 @@ export default function Settings() {
   return (
     <div className="space-y-6 pb-8">
       <h1 className="text-2xl font-bold text-usnee-text">Настройки</h1>
-      <ThemeCatalog />
-
-      <Surface variant="glass" className="flex items-center gap-3 p-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-usnee-brand/15 text-usnee-brand"><BookOpen className="h-5 w-5" /></div>
-        <div className="min-w-0 flex-1"><p className="text-title-md">Не знаешь, с чего начать?</p><p className="mt-1 text-body-sm text-usnee-text2">Пройди короткое обучение по приложению.</p></div>
-        <Button variant="ghost" iconOnly aria-label="Открыть обучение" onClick={() => navigate('/learn')}><ChevronRight className="h-5 w-5" /></Button>
-      </Surface>
-
-      <Surface className="flex items-center gap-3 p-4">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-usnee-surface2 text-usnee-text2"><UserRound className="h-5 w-5" /></div>
-        <div className="min-w-0 flex-1">
-          <p className="text-title-md">{accountId() ? 'Аккаунт Telegram' : 'Локальный дневник'}</p>
-          <p className="mt-1 text-body-sm text-usnee-text2">{accountId() ? `ID ${accountId()} · Локальные копии` : 'Копии на устройстве. Для входа открой Mini App в Telegram.'}</p>
-        </div>
-        <Button variant="ghost" iconOnly aria-label="Открыть локальные копии" onClick={() => navigate('/accounts')}><ChevronRight className="h-5 w-5" /></Button>
-      </Surface>
-
       <Surface className="p-4">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-usnee-surface2 text-usnee-text2">
             {syncConfig ? <CloudUpload className="h-5 w-5" /> : <CloudOff className="h-5 w-5" />}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-title-md">Синхронизация</p>
+            <h2 className="text-title-md">Синхронизация с Telegram</h2>
             <p className="mt-1 text-body-sm text-usnee-text2">
               {!syncConfig
-                ? 'Для синхронизации войди через Telegram. Записи пока остаются на устройстве.'
+                ? accountId()
+                  ? 'Сеанс Telegram недоступен. Закрой приложение и войди заново через Telegram.'
+                  : telegramLaunch()
+                    ? 'Открыт локальный дневник. Закрой приложение, открой его заново и выбери «Войти через Telegram».'
+                    : 'Открыт локальный дневник. В меню бота нажми «Открыть», затем выбери «Войти через Telegram».'
                 : settings.syncConsent === true
-                  ? `Включена для Telegram ID ${accountId()}.`
-                  : 'Доступна: записи будут уходить на сервер только после твоего согласия.'}
+                  ? syncAuthErrorCode ? 'Приостановлена. Войди заново через Telegram.' : 'Включена для текущего аккаунта Telegram.'
+                  : 'Выключена. Чтобы включить, разреши обмен записями ниже.'}
             </p>
           </div>
         </div>
+        {!accountId() && (
+          <>
+            <p className="mt-3 text-body-sm text-usnee-text2">
+              При первом входе синхронизация аккаунта включится автоматически. Локальные записи останутся на устройстве. Для переноса экспортируй их здесь и импортируй после входа.
+            </p>
+            {!telegramLaunch() && (
+              <a className="mt-3 flex min-h-11 items-center justify-center rounded-lg bg-usnee-surface2 font-semibold text-usnee-text"
+                href="https://t.me/usnee_bot" target="_blank" rel="noopener noreferrer">Открыть бота в Telegram</a>
+            )}
+          </>
+        )}
         {syncConfig && (
           <label className="mt-3 flex items-center justify-between gap-3 border-t border-usnee-surface2 pt-3">
             <span className="text-body-sm text-usnee-text">Отправлять записи и получать недостающие</span>
@@ -387,6 +385,23 @@ export default function Settings() {
             ))}
           </div>
         )}
+      </Surface>
+
+      <ThemeCatalog />
+
+      <Surface variant="glass" className="flex items-center gap-3 p-4">
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-usnee-brand/15 text-usnee-brand"><BookOpen className="h-5 w-5" /></div>
+        <div className="min-w-0 flex-1"><p className="text-title-md">Не знаешь, с чего начать?</p><p className="mt-1 text-body-sm text-usnee-text2">Пройди короткое обучение по приложению.</p></div>
+        <Button variant="ghost" iconOnly aria-label="Открыть обучение" onClick={() => navigate('/learn')}><ChevronRight className="h-5 w-5" /></Button>
+      </Surface>
+
+      <Surface className="flex items-center gap-3 p-4">
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-usnee-surface2 text-usnee-text2"><UserRound className="h-5 w-5" /></div>
+        <div className="min-w-0 flex-1">
+          <p className="text-title-md">{accountId() ? 'Аккаунт Telegram' : 'Локальный дневник'}</p>
+          <p className="mt-1 text-body-sm text-usnee-text2">{accountId() ? `ID ${accountId()} · Локальные копии` : 'Локальные копии на этом устройстве.'}</p>
+        </div>
+        <Button variant="ghost" iconOnly aria-label="Открыть локальные копии" onClick={() => navigate('/accounts')}><ChevronRight className="h-5 w-5" /></Button>
       </Surface>
 
       {/* Безопасность */}

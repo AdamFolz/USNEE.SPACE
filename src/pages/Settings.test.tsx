@@ -130,3 +130,11 @@ describe('Settings export (SEC: never silently downgrade to plaintext)', () => {
     expect(await blobText(blob)).toContain('"entries"');
   });
 });
+
+it('shows Telegram entry before themes and keeps local copies separate', () => {
+  render(<MemoryRouter><Settings /></MemoryRouter>);
+  expect(screen.getAllByRole('heading')[1]).toHaveTextContent('Синхронизация с Telegram');
+  expect(screen.getByRole('link', { name: 'Открыть бота в Telegram' })).toHaveAttribute('href', 'https://t.me/usnee_bot');
+  expect(screen.getByRole('button', { name: 'Открыть локальные копии' })).toBeVisible();
+  expect(screen.queryByLabelText('Отправлять записи и получать недостающие')).toBeNull();
+});
