@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { SiteHistoryMap } from '../components/record/SiteHistoryMap';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { SiteZoneId } from '../types';
+import type { InjectionRoute, SiteZoneId } from '../types';
 import {
   SITE_ZONES,
+  SITE_ZONES_BY_ROUTE,
+  INJECTION_ROUTES,
   createInjectionSite,
   getSiteBoard,
   getSiteHistory,
@@ -28,7 +31,10 @@ const STATE_TEXT: Record<SiteState, { label: string; tone: 'offline' | 'warning'
 
 export default function InjectionMap() {
   const navigate = useNavigate();
-  const [zone, setZone] = useState<SiteZoneId>('forearms');
+  const [params] = useSearchParams();
+  const initialRoute = params.get('route') === 'im' ? 'im' : 'iv';
+  const [zone, setZone] = useState<SiteZoneId>(SITE_ZONES_BY_ROUTE[initialRoute][0]);
+  const [route, setRoute] = useState<InjectionRoute | 'legacy'>(initialRoute);
   const [board, setBoard] = useState<SiteBoard | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -55,15 +61,21 @@ export default function InjectionMap() {
   }, [load]);
 
   const zoneBoard = board?.zones.find((item) => item.zone.id === zone);
+  const archived = board?.zones.filter(({ zone, sites }) =>
+    sites.length && !INJECTION_ROUTES.some(({ id }) => SITE_ZONES_BY_ROUTE[id].includes(zone.id))
+  ) ?? [];
+  const visibleZones = route === 'legacy' ? archived.map(({ zone }) => zone)
+    : SITE_ZONES_BY_ROUTE[route].map(id => SITE_ZONES.find(({ id: zoneId }) => zoneId === id)!);
   // Свежие точки сверху: экран отвечает на «куда я колол в последнее время».
-  const cards = (zoneBoard?.sites ?? []).slice().sort((left, right) => (right.usage.lastUsedAt ?? 0) - (left.usage.lastUsedAt ?? 0));
+  const cards = (zoneBoard?.sites ?? []).filter(({ site }) => route === 'legacy' || !site.route || site.route === route)
+    .sort((left, right) => (right.usage.lastUsedAt ?? 0) - (left.usage.lastUsedAt ?? 0));
   const lastCard = cards.find((card) => card.usage.lastUsedAt);
 
   const addSite = async () => {
-    if (busy) return;
+    if (busy || route === 'legacy') return;
     setBusy(true);
     try {
-      await createInjectionSite({ zoneId: zone });
+      await createInjectionSite({ zoneId: zone, route });
       await load();
     } finally {
       setBusy(false);
@@ -116,33 +128,30 @@ export default function InjectionMap() {
 
   return (
     <div className="space-y-4 pb-8">
-      <TopBar title="Карта мест" eyebrow="КУДА КОЛОЛ" onBack={() => navigate('/settings')} />
+      <TopBar title="Карта мест" onBack={() => params.has('route') ? navigate(-1) : navigate('/settings')} />
       {error && (
         <InlineNotice tone="danger" title="Ошибка">
           {error}
         </InlineNotice>
       )}
 
-      <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Зоны">
-        {SITE_ZONES.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={zone === item.id}
-            onClick={() => setZone(item.id)}
-            className={`min-h-9 shrink-0 rounded-full px-3 text-xs font-semibold transition-colors ${
-              zone === item.id ? 'bg-usnee-brand text-usnee-bg' : 'bg-usnee-surface2 text-usnee-text2 hover:text-usnee-text'
-            }`}
-          >
-            {item.label}
-          </button>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Способ инъекции">
+        {INJECTION_ROUTES.map(({ id, label }) => (
+          <Button key={id} size="sm" variant={route === id ? 'primary' : 'secondary'} aria-pressed={route === id}
+            onClick={() => { setRoute(id); setZone(SITE_ZONES_BY_ROUTE[id][0]); }}>{label}</Button>
         ))}
+        {archived.length > 0 && (
+          <Button size="sm" variant="secondary" aria-pressed={route === 'legacy'}
+            onClick={() => { setRoute('legacy'); setZone(archived[0].zone.id); }}>Старые зоны</Button>
+        )}
       </div>
+      {board && <SiteHistoryMap selected={zone} onSelect={setZone}
+        zones={board.zones.filter(group => visibleZones.some(item => item.id === group.zone.id))
+          .map(group => ({ ...group, sites: group.sites.filter(({ site }) => route === 'legacy' || !site.route || site.route === route) }))} />}
 
       {zoneBoard && (
         <p className="text-caption text-usnee-text3">
-          {zoneBoard.uses} записей в зоне
+          {cards.reduce((sum, { usage }) => sum + usage.uses, 0)} записей в зоне
           {lastCard ? ` · последняя: ${lastCard.displayLabel}` : ''}
         </p>
       )}
@@ -231,10 +240,10 @@ export default function InjectionMap() {
         </div>
       )}
 
-      <Button variant="secondary" onClick={() => void addSite()} loading={busy} className="w-full">
+      {route !== 'legacy' && <Button variant="secondary" onClick={() => void addSite()} loading={busy} className="w-full">
         <Plus className="h-4 w-4" aria-hidden="true" />
         Добавить точку в «{siteZoneLabel(zone)}»
-      </Button>
+      </Button>}
 
       {board && board.orphanUsages.length > 0 && (
         <Surface className="space-y-1 p-3">
