@@ -73,6 +73,7 @@ export interface CreateEntryPayload {
   siteId?: EntityId;
   /** Текстовая подпись места инъекции для показа без справочника. */
   injectionSite?: string;
+  injectionRoute?: string;
 }
 
 export type CreateEntryOperation = OutboxOperation<CreateEntryPayload> & {
