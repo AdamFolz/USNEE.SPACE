@@ -1,0 +1,40 @@
+.rabbit-intro {
+  max-width: 32rem;
+  margin: auto;
+  overflow: hidden auto;
+  padding-block: var(--content-safe-area-top) var(--content-safe-area-bottom);
+  background: radial-gradient(ellipse at 50% 32%, rgb(var(--color-brand-accent-rgb) / .11), transparent 58%);
+}
+.rabbit-intro > * { flex-shrink: 0; }
+.rabbit-intro .rabbit-eye {
+  position: static;
+  transform: none;
+  width: min(74%, 35vh);
+  max-width: 260px;
+}
+.rabbit-intro h2 {
+  font: 650 clamp(20px, 6vw, 29px)/1.22 var(--font-display);
+  letter-spacing: -.04em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.rabbit-intro p { text-wrap: pretty; }
+.intro-orbit {
+  display: grid;
+  place-items: center;
+  width: clamp(52px, 13vh, 108px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--color-brand-accent);
+  border: 1px solid currentColor;
+  box-shadow: inset 0 0 25px rgb(var(--color-brand-accent-rgb) / .18), 0 0 0 8px rgb(var(--color-brand-accent-rgb) / .05);
+}
+.rabbit-intro .intro-next {
+  background: var(--color-brand-accent);
+  color: var(--color-bg-base);
+}
+@media (max-height: 580px) {
+  .rabbit-intro > div:first-child { padding-block: 0; }
+  .rabbit-intro .intro-orbit { display: none; }
+  .rabbit-intro .rabbit-eye { max-width: 144px; }
+}

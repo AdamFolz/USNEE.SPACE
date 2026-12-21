@@ -7,12 +7,18 @@ describe('Onboarding', () => {
   it('walks through all slides and reaches onDone', async () => {
     const onDone = vi.fn();
     render(<Onboarding onDone={onDone} />);
-    expect(screen.getByText('USNEE. Без морали.')).toBeInTheDocument();
+    expect(screen.getByText('Дневник употребления')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
-    expect(screen.getByText('Запись за один экран')).toBeInTheDocument();
+    expect(screen.getByText('Новая запись')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
-    expect(screen.getByText('Приватность')).toBeInTheDocument();
+    expect(screen.getByText('Уровни и ранги')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
+    expect(screen.getByText('Синхронизация в Telegram')).toBeInTheDocument();
+    expect(screen.getByText(/Синхронизацию можно выключить/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
+    expect(screen.getByText('Резервная копия')).toBeInTheDocument();
+    expect(screen.getByText(/У меня есть файл/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Начать/ }));
     expect(onDone).toHaveBeenCalledOnce();
   });
@@ -28,9 +34,9 @@ describe('Onboarding', () => {
     const onDone = vi.fn();
     render(<Onboarding onDone={onDone} />);
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
-    expect(screen.getByText('Запись за один экран')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Шаг 1 из 4' }));
-    expect(screen.getByText('USNEE. Без морали.')).toBeInTheDocument();
+    expect(screen.getByText('Новая запись')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Шаг 1 из 6' }));
+    expect(screen.getByText('Дневник употребления')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Назад' })).toBeDisabled();
   });
 });

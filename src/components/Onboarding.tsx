@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { ChevronRight, SkipForward, Shield, Zap, Lock, Eye, Check, Sparkles } from 'lucide-react';
+import { ChevronRight, SkipForward, CalendarDays, PenLine, Lock, Send, Orbit } from 'lucide-react';
 import { ImportFromFile } from './ImportFromFile';
+
+import { RabbitEye } from '../pages/RabbitEye';
+import './Onboarding.css';
 
 interface OnboardingProps {
   onDone: () => void;
@@ -8,24 +11,34 @@ interface OnboardingProps {
 
 const slides = [
   {
-    icon: Eye,
-    title: 'USNEE. Без морали.',
-    text: 'Просто дневник. Записываешь, что было — и сам видишь картину. Никто не ставит оценки.'
+    icon: null,
+    title: 'Дневник употребления',
+    text: 'Как часто повторяются эпизоды употребления? Увеличиваются ли перерывы между ними? USNEE собирает записи в хронологию. В ней видны интервалы, а рядом — данные о сне и самочувствии.'
   },
   {
-    icon: Zap,
-    title: 'Запись за один экран',
-    text: 'Вещество, способ и доза — на одном экране, остальное по желанию. Вспомнил весь день вечером? Есть «Пачкой за день»: строки сохранятся по очереди даже без сети.'
+    icon: PenLine,
+    title: 'Новая запись',
+    text: 'Выбери вещество из списка или укажи своё название. Добавь способ употребления, количество и время. Можно отметить, был ты один или в компании. Если вспомнишь позже, добавь запись задним числом.'
   },
   {
-    icon: Shield,
-    title: 'Ритм и ранги',
-    text: 'Ранг растёт от регулярности, а не от дозы: записи, дни с записью, ачивки. Никакого давления — просто видно темп. NORS-таймер и экстренные контакты рядом.'
+    icon: CalendarDays,
+    title: 'Неделя в цифрах',
+    text: 'В журнале видны записи и паузы за 12 недель. В недельной выписке можно сравнить сон, потребление воды и самочувствие в дни с записями и без них.'
+  },
+  {
+    icon: Orbit,
+    title: 'Уровни и ранги',
+    text: 'За отметку о сне или настроении начисляется 5 XP, за воду — 2 XP. Ранг зависит от числа записей, дней с записями, регулярности и достижений.'
+  },
+  {
+    icon: Send,
+    title: 'Синхронизация в Telegram',
+    text: 'При первом входе через Telegram записи аккаунта начинают синхронизироваться между устройствами. Синхронизацию можно выключить в настройках. В локальном режиме записи остаются в браузере, где ты их сделал.'
   },
   {
     icon: Lock,
-    title: 'Приватность',
-    text: 'Данные сначала на этом телефоне. Аккаунт не обязателен: имя и копии — по желанию, без почты и пароля. PIN ограничивает доступ к приложению. Наружу уходит только обезличенная статистика, без названий и доз.'
+    title: 'Резервная копия',
+    text: 'При очистке данных сайта история может исчезнуть. Перед сменой телефона сохрани дневник в файл. Его можно зашифровать паролем. PIN для входа в приложение сам по себе данные не шифрует.'
   }
 ];
 
@@ -51,15 +64,15 @@ export default function Onboarding({ onDone }: OnboardingProps) {
   const progress = ((current + 1) / slides.length) * 100;
 
   return (
-    <div className="flex h-full flex-col bg-usnee-bg">
+    <div className="rabbit-intro flex h-full flex-col">
       {/* Skip button */}
       <div className="flex items-center justify-between gap-4 p-4">
-        <div className="flex items-center gap-2 text-caption uppercase tracking-[.12em] text-usnee-text3"><Sparkles className="h-3.5 w-3.5 text-usnee-accent" /> С чего начать</div>
+        <div className="flex items-center gap-2 text-caption uppercase tracking-[.12em] text-usnee-text3">USNEE · 18+</div>
         <button
           type="button"
           aria-label="Пропустить знакомство"
           onClick={onDone}
-          className="flex items-center gap-1 text-sm text-usnee-text2 transition-colors hover:text-usnee-text active:scale-95"
+          className="flex min-h-11 items-center gap-1 text-sm text-usnee-text2 transition-colors hover:text-usnee-text active:scale-95"
         >
           <SkipForward className="h-4 w-4" />
           Пропустить
@@ -69,18 +82,17 @@ export default function Onboarding({ onDone }: OnboardingProps) {
       <div className="px-6"><div className="h-1.5 overflow-hidden rounded-full bg-usnee-surface2"><div className="h-full rounded-full bg-usnee-accent transition-[width] duration-500" style={{ width: `${progress}%` }} /></div></div>
 
       {/* Slide content with directional transition */}
-      <div className="relative flex-1 overflow-hidden px-6">
+      <div className="relative flex flex-1 flex-col px-6">
         <div
           key={current}
-          className={`flex h-full flex-col items-center justify-center gap-6 ${
+          className={`flex flex-1 flex-col items-center justify-center gap-4 py-4 ${
             direction === 'right' ? 'animate-slide-in-right' : 'animate-slide-in-left'
           }`}
         >
-          <div className="relative flex h-24 w-24 items-center justify-center rounded-hero bg-usnee-brand">
-            <SlideIcon className="h-10 w-10 text-usnee-accent" />
-            <div className="absolute -right-1 -top-1 flex h-7 w-7 items-center justify-center rounded-sm border-4 border-usnee-bg bg-usnee-success"><Check className="h-3.5 w-3.5 text-usnee-bg" /></div>
-          </div>
-          <h2 className="text-center text-2xl font-bold text-usnee-text">
+          {SlideIcon ? (
+            <div className="intro-orbit"><SlideIcon strokeWidth={1.4} size={36} /></div>
+          ) : <RabbitEye />}
+          <h2 aria-live="polite" className="text-center text-2xl font-bold text-usnee-text">
             {slides[current].title}
           </h2>
           <p className="text-center text-base leading-relaxed text-usnee-text2">
@@ -90,7 +102,7 @@ export default function Onboarding({ onDone }: OnboardingProps) {
       </div>
 
       {/* Dots */}
-      <div className="flex justify-center gap-2 py-6">
+      <div className="flex justify-center py-1">
         {slides.map((_, i) => (
           <button
             type="button"
@@ -101,18 +113,16 @@ export default function Onboarding({ onDone }: OnboardingProps) {
               setDirection(i > current ? 'right' : 'left');
               setCurrent(i);
             }}
-            className={`h-2 rounded-full transition-all ${
-              i === current ? 'w-8 bg-usnee-accent' : 'w-2 bg-usnee-border'
-            }`}
-          />
+            className="grid min-h-11 flex-1 max-w-11 place-items-center"
+          >
+            <span className={i === current ? 'h-2 w-6 rounded-full bg-usnee-accent' : 'h-2 w-2 rounded-full bg-usnee-border'} />
+          </button>
         ))}
       </div>
 
       {current === slides.length - 1 && (
         <p className="px-6 pb-4 text-center text-[11px] leading-relaxed text-usnee-text3">
-          USNEE — инструмент самонаблюдения, не поощрение употребления. Приложение не оказывает медицинскую помощь, не вызывает скорую и не заменяет экстренные службы: при угрозе жизни звони 112 сам.
-          <br />
-          18+
+          При угрозе жизни позвони в местную экстренную службу. USNEE не вызывает помощь автоматически.
         </p>
       )}
 
@@ -129,7 +139,7 @@ export default function Onboarding({ onDone }: OnboardingProps) {
       )}
 
       {/* Navigation */}
-      <div className="flex items-center justify-between gap-4 px-6 pb-8">
+      <div className="flex items-center justify-between gap-3 px-6 py-3">
         <button
           type="button"
           onClick={goPrev}
@@ -142,7 +152,7 @@ export default function Onboarding({ onDone }: OnboardingProps) {
         {current === slides.length - 1 ? (
           <button
             onClick={onDone}
-            className="big-tap flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-usnee-accent font-semibold text-white transition-all active:scale-95"
+            className="big-tap flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl intro-next font-semibold transition-all active:scale-95"
           >
             Начать
             <ChevronRight className="h-4 w-4" />
@@ -150,7 +160,7 @@ export default function Onboarding({ onDone }: OnboardingProps) {
         ) : (
           <button
             onClick={goNext}
-            className="big-tap flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-usnee-surface font-semibold text-usnee-text transition-all active:scale-95"
+            className="big-tap flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl intro-next font-semibold transition-all active:scale-95"
           >
             Далее
             <ChevronRight className="h-4 w-4" />
