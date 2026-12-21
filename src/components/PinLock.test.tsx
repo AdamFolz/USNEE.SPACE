@@ -41,7 +41,7 @@ function setStore(overrides: Partial<StoreShape> = {}) {
 }
 
 describe('PinLock', () => {
-  let onUnlock: ReturnType<typeof vi.fn>;
+  let onUnlock: () => void;
 
   beforeEach(() => {
     vi.clearAllMocks();

@@ -71,7 +71,7 @@ describe('ErrorBoundary', () => {
 
   it('componentDidCatch оставляет след в консоли, а не глотает молча', () => {
     render(<ErrorBoundary><Exploder /></ErrorBoundary>);
-    const trace = errorSpy.mock.calls.find(([label]) => label === 'USNEE render error');
+    const trace = errorSpy.mock.calls.find(([label]: unknown[]) => label === 'USNEE render error');
     expect(trace).toBeDefined();
     expect(trace?.[1]).toBeInstanceOf(Error);
     expect((trace?.[1] as Error).message).toBe('boom');
