@@ -1,3 +1,4 @@
+import { DiaryRoadmap } from '../components/DiaryRoadmap';
 import { accountId } from '../integrations/account';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -687,6 +688,16 @@ export default function Settings() {
             <span className="text-sm text-usnee-text">Версия</span>
             <span className="text-sm text-usnee-text2">1.0.0</span>
           </div>
+          <DiaryRoadmap />
+          <a
+            href="/landing/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="big-tap flex w-full items-center justify-between rounded-lg bg-usnee-surface2 px-3 py-2 text-sm text-usnee-text transition-all active:scale-95"
+          >
+            Обзор возможностей USNEE
+            <ChevronRight className="h-4 w-4 text-usnee-text2" />
+          </a>
           <div className="space-y-2">
             <p className="text-sm font-medium text-usnee-text">Полезные ресурсы</p>
             <button
