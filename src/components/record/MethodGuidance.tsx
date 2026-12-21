@@ -28,9 +28,12 @@ export function MethodGuidance({ methodId }: MethodGuidanceProps) {
   return (
     <Surface variant="raised" className="p-4" data-testid="method-guidance">
       <details className="group">
-        <summary className="cursor-pointer list-none select-none">
+        <summary className="block min-h-11 cursor-pointer list-none select-none">
           <span className="flex items-center justify-between">
-            <span className="text-body font-bold text-usnee-text">Справка по способу</span>
+            <span className="text-body font-bold text-usnee-text">
+              {methodId === 'inject' && <span className="block text-usnee-accent2">Безопасность и помощь</span>}
+              <span className={methodId === 'inject' ? 'text-caption text-usnee-text2' : ''}>Справка по способу</span>
+            </span>
             <ChevronDown className="h-5 w-5 text-usnee-text2 transition-transform group-open:rotate-180" />
           </span>
         </summary>
