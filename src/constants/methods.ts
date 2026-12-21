@@ -55,7 +55,7 @@ export const METHODS: ConsumptionMethod[] = [
   },
   {
     id: 'sniff',
-    name: 'Нюхать',
+    name: 'Интраназально',
     icon: 'Wind',
     abbreviations: [],
     fields: [
