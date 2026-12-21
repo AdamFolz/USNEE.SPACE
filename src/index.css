@@ -1,5 +1,6 @@
 @import './design/fonts.css';
 @import './design/tokens.css';
+@import './design/rabbit.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

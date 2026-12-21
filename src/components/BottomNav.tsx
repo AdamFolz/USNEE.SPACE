@@ -17,7 +17,7 @@ export function BottomNav() {
       aria-label="Основная навигация"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-[calc(.75rem+var(--safe-area-left))] pr-[calc(.75rem+var(--safe-area-right))] pb-[calc(.75rem+var(--safe-area-bottom))]"
     >
-      <div className="pointer-events-auto relative mx-auto grid h-[4.5rem] max-w-lg grid-cols-5 rounded-[1rem] border border-usnee-border bg-usnee-surface px-1 shadow-card">
+      <div className="diary-tabs pointer-events-auto relative mx-auto grid h-[4.5rem] max-w-lg grid-cols-5 rounded-[1rem] border border-usnee-border bg-usnee-surface px-1 shadow-card">
         <span className="paper-grain pointer-events-none absolute inset-0 overflow-hidden rounded-[1rem]" aria-hidden="true" />
         {navItems.map((item) => {
           const Icon = item.icon;
