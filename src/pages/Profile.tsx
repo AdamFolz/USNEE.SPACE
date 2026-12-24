@@ -11,15 +11,13 @@ import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORY_LABELS, type AchievementCategory } f
 import { evaluateUnlockedAchievements } from '../domain/achievements';
 import { xpForAchievement, getAchievementTier } from '../domain/gamification';
 import { generateId, startOfDay, startOfWeek } from '../utils/date';
+import { filterHistoricalEntriesByPeriod } from '../domain/stats';
 import { MoodEntry, ConsumptionEntry, SleepEntry } from '../types';
-import {
-  ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip
-} from 'recharts';
 import {
   Moon, Sun, Star, Utensils, Droplets, Timer, Calendar, Award,
   TrendingUp, Check, X, Plus, Minus, Activity, Settings, Zap
 } from 'lucide-react';
-import { formatCountRu, SLEEP_FORMS } from '../utils/pluralize';
+import { formatCountRu, RECORD_FORMS, SLEEP_FORMS } from '../utils/pluralize';
 import { countRankEligibleAchievements, RANKS, daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
 import { RANK_ICONS, RANK_TONE } from '../constants/rankVisuals';
 import { achievementIcon } from '../constants/achievementVisuals';
@@ -148,21 +146,15 @@ export default function Profile() {
     return foodList.filter((f) => f.timestamp >= start).length;
   }, [foodList]);
 
-  const toleranceData = useMemo(() => {
-    const weekly: Record<number, number[]> = {};
-    entries.forEach((e) => {
-      const week = startOfWeek(e.timestamp);
-      if (!weekly[week]) weekly[week] = [];
-      weekly[week].push(e.dose);
-    });
-    return Object.entries(weekly)
-      .map(([week, doses]) => ({
-        week: new Date(Number(week)).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }),
-        avg: Math.round((doses.reduce((a, b) => a + b, 0) / doses.length) * 100) / 100
-      }))
-      .sort((a, b) => a.week.localeCompare(b.week));
+  const weeklyHistory = useMemo(() => {
+    const weekly = new Map<number, number>();
+    const past = filterHistoricalEntriesByPeriod(entries, '30d').filter(entry => !entry.reversedAt);
+    for (const entry of past) {
+      const weekStart = startOfWeek(entry.timestamp);
+      weekly.set(weekStart, (weekly.get(weekStart) ?? 0) + 1);
+    }
+    return [...weekly.entries()].sort(([a], [b]) => a - b);
   }, [entries]);
-
   const next7Days: CleanDay[] = useMemo(() => {
     const days: CleanDay[] = [];
     const now = new Date();
@@ -726,47 +718,23 @@ export default function Profile() {
         ))}
       </section>
 
-      {/* Толерантность */}
+      {/* История: количество записей, без выводов о состоянии организма. */}
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
-          <TrendingUp className="h-4 w-4" /> Толерантность
+          <Calendar className="h-4 w-4" aria-hidden="true" /> Записи по неделям · 30 дней
         </h2>
         <div className="rounded-lg bg-usnee-surface p-4">
-          {toleranceData.length > 1 ? (
-            <div className="h-48 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={toleranceData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-default)" />
-                  <XAxis dataKey="week" stroke="var(--color-text-secondary)" fontSize={10} />
-                  <YAxis stroke="var(--color-text-secondary)" fontSize={10} />
-                  <Tooltip
-                    contentStyle={{
-                      background: 'var(--color-surface-2)',
-                      border: '1px solid var(--color-border-default)',
-                      borderRadius: '8px',
-                      color: 'var(--color-text-primary)'
-                    }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="avg"
-                    stroke="var(--color-brand-primary)"
-                    strokeWidth={2}
-                    dot={{ fill: 'var(--color-brand-primary)', r: 4 }}
-                    activeDot={{ r: 6 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+          {weeklyHistory.length > 0 ? (
+            <ul aria-label="Количество записей по неделям" className="space-y-2">
+              {weeklyHistory.map(([weekStart, count]) => (
+                <li key={weekStart} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-usnee-text2">С {new Date(weekStart).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</span>
+                  <span className="font-semibold tabular-nums text-usnee-text">{formatCountRu(count, RECORD_FORMS)}</span>
+                </li>
+              ))}
+            </ul>
           ) : (
-            <p className="py-8 text-center text-sm text-usnee-text2">
-              Недостаточно данных для графика. Продолжай записывать — или не продолжай, твой выбор.
-            </p>
-          )}
-          {toleranceData.length >= 2 && toleranceData[toleranceData.length - 1].avg > toleranceData[toleranceData.length - 2].avg && (
-            <p className="mt-2 text-xs text-usnee-warning">
-              Толерантность растёт. Это нормально, но дорого.
-            </p>
+            <p className="py-8 text-center text-sm text-usnee-text2">За последние 30 дней записей нет.</p>
           )}
         </div>
       </section>

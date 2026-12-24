@@ -76,7 +76,7 @@ describe('Profile', () => {
     expect(screen.getByText('Дневник настроения')).toBeInTheDocument();
     expect(screen.getByText('Питание и вода')).toBeInTheDocument();
     expect(screen.getByText('Таймер до следующего')).toBeInTheDocument();
-    expect(await screen.findByText(/Недостаточно данных для графика/)).toBeInTheDocument();
+    expect(await screen.findByText(/За последние 30 дней записей нет/)).toBeInTheDocument();
   });
 
   it('shows self-care controls on empty lists', async () => {
@@ -90,6 +90,30 @@ describe('Profile', () => {
     expect(screen.getByPlaceholderText('Что поел?')).toBeInTheDocument();
   });
 
+  it('shows only counts of past weekly records, never comparing quantities in different units', async () => {
+    const now = Date.now();
+    const monday = new Date(now - 7 * 86400000);
+    monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const w = monday.getTime();
+    const base = { substanceId: 'custom', substanceName: 'SYNTHETIC', methodId: 'synthetic', methodDetails: {}, alone: true, createdAt: 1, updatedAt: 1 };
+    const rows = [
+      { ...base, id: 'a', timestamp: w + 3600000, dose: 2, doseUnit: 'мг' },
+      { ...base, id: 'b', timestamp: w + 7200000, dose: 3, doseUnit: 'мл' },
+      { ...base, id: 'prior', timestamp: w - 7 * 86400000 + 3600000, dose: 1, doseUnit: 'г' },
+      { ...base, id: 'older', timestamp: now - 31 * 86400000, dose: 4, doseUnit: 'opaque' },
+      { ...base, id: 'future', timestamp: now + 60000, dose: 5, doseUnit: 'мг' },
+      { ...base, id: 'cancelled', timestamp: w + 3600000, dose: 6, doseUnit: 'мг', reversedAt: now }
+    ];
+    const original = JSON.stringify(rows); vi.mocked(getEntries).mockResolvedValue(rows);
+    renderProfile();
+    const heading = await screen.findByRole('heading', { name: 'Записи по неделям · 30 дней' });
+    const group = within(heading.closest('section')!);
+    expect(await group.findByText('2 записи')).toBeInTheDocument();
+    expect(group.getByText('1 запись')).toBeInTheDocument();
+    expect(group.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByRole('heading', { name: 'Толерантность' })).not.toBeInTheDocument();
+    expect(JSON.stringify(rows)).toBe(original);
+  });
   it('keeps damaged historical mood marks visible without inventing a rating or changing stored data', async () => {
     const marks = [
       { id: 'synthetic-intensity', timestamp: 1, mood: 'neutral' as const, intensity: 6 },
