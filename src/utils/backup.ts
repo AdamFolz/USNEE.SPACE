@@ -266,11 +266,10 @@ function planGenericStore(
     if (!row || typeof row !== 'object') { skipped++; problems.push(`${store}: строка не объект`); continue; }
     const data = row as Record<string, unknown>;
     const localWellness = store === 'water' || store === 'food';
-    // Вода/еда: ключ сравнения должен точно совпадать с ключом сохраняемой строки.
-    // Не обрезаем и не заменяем уже существующие ID из старых локальных файлов.
-    const id = localWellness
-      ? (typeof data.id === 'string' && data.id.trim() ? data.id : undefined)
-      : saneString(data.id, MAX_ID_LENGTH);
+    // Ключ сравнения должен точно совпадать с ключом сохраняемой строки.
+    // Прежние полные ID из локальных файлов не обрезаем и не нормализуем.
+    const id = typeof data.id === 'string' && data.id.length > 0 && (!localWellness || Boolean(data.id.trim()))
+      ? data.id : undefined;
     if (localWellness && (typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp)
       || (store === 'water' && (typeof data.amount !== 'number' || !Number.isFinite(data.amount) || typeof data.unit !== 'string'))
       || (store === 'food' && (typeof data.ate !== 'boolean' || (data.description !== undefined && typeof data.description !== 'string'))))) {
