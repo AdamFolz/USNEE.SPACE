@@ -1,6 +1,5 @@
-import type { ConsumptionEntry, Batch } from '../types';
+import type { ConsumptionEntry } from '../types';
 import { SUBSTANCES } from '../constants/substances';
-import { METHODS } from '../constants/methods';
 import { startOfDay } from '../utils/date';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -17,14 +16,27 @@ export function filterEntriesByPeriod(entries: ConsumptionEntry[], period: Stats
   return entries.filter((entry) => entry.timestamp >= from && entry.timestamp <= now + 5 * 60_000);
 }
 
+/** Исторические экраны: то же окно, но без допуска для часов в будущем. */
+export function filterHistoricalEntriesByPeriod(entries: ConsumptionEntry[], period: StatsPeriod, now = Date.now()): ConsumptionEntry[] {
+  return filterEntriesByPeriod(entries, period, now).filter(entry => entry.timestamp <= now);
+}
+function recordedIdentity(entry: ConsumptionEntry): { id: string; label: string } {
+  if (entry.substanceId === 'custom') {
+    const name = typeof entry.substanceName === 'string' && entry.substanceName.trim() ? entry.substanceName : '';
+    return { id: JSON.stringify(['custom', name]), label: name || 'Без названия' };
+  }
+  return { id: entry.substanceId, label: SUBSTANCES.find(item => item.id === entry.substanceId)?.name ?? entry.substanceName ?? entry.substanceId };
+}
 export function aggregateSimpleStats(entries: ConsumptionEntry[], locale = 'ru-RU'): SimpleStats {
   const dayCounts = new Map<string, number>();
-  const substanceCounts = new Map<string, number>();
+  const substanceCounts = new Map<string, CountAggregate>();
   for (const entry of entries) {
     const date = new Date(entry.timestamp);
     const dayKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
     dayCounts.set(dayKey, (dayCounts.get(dayKey) ?? 0) + 1);
-    substanceCounts.set(entry.substanceId, (substanceCounts.get(entry.substanceId) ?? 0) + 1);
+    const identity = recordedIdentity(entry);
+    const prev = substanceCounts.get(identity.id);
+    substanceCounts.set(identity.id, { ...identity, count: (prev?.count ?? 0) + 1 });
   }
   return {
     total: entries.length,
@@ -33,11 +45,7 @@ export function aggregateSimpleStats(entries: ConsumptionEntry[], locale = 'ru-R
       label: new Date(`${id}T12:00:00`).toLocaleDateString(locale, { year: 'numeric', month: '2-digit', day: '2-digit' }),
       count
     })).sort((a, b) => b.id.localeCompare(a.id)),
-    bySubstance: [...substanceCounts.entries()].map(([id, count]) => ({
-      id,
-      label: SUBSTANCES.find((item) => item.id === id)?.name ?? entries.find((entry) => entry.substanceId === id)?.substanceName ?? id,
-      count
-    })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    bySubstance: [...substanceCounts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
   };
 }
 
@@ -90,81 +98,37 @@ export function cleanStreak(entries: ConsumptionEntry[], now = Date.now()): numb
   return Number.isFinite(latest) ? today - latest : 0;
 }
 
-// ─── Dose sums (mg only, honest) ──────────────────────────────────────
-
-export interface DoseSumBySubstance {
-  substanceId: string;
+// Исторические количества: исходные единицы, без пересчёта и данных партий.
+export interface RecordedQuantityGroup {
+  id: string;
   label: string;
   count: number;
-  /** Сумма в мг. Для мл — через batch.concentration; если нет — undefined (не суммируем). */
-  totalMg?: number;
-  /** Доля в общем количестве записей, 0..1. */
-  share: number;
+  byUnit: { unit: string; total: number }[];
+  unresolvedCount: number;
 }
 
-export interface DoseSummary {
-  totalEntries: number;
-  bySubstance: DoseSumBySubstance[];
-  byMethod: { methodId: string; label: string; count: number }[];
-}
+const HISTORY_UNITS = new Set(['мг', 'mg', 'г', 'g', 'мл', 'ml']);
 
-/** Перевести дозу в мг. г/мг — тривиально; мл — через concentration. Невозможно → undefined. */
-export function doseToMg(
-  dose: number,
-  unit: string,
-  concentration?: number
-): number | undefined {
-  if (unit === 'мг' || unit === 'mg') return dose;
-  if (unit === 'г' || unit === 'g') return dose * 1000;
-  if ((unit === 'мл' || unit === 'ml') && typeof concentration === 'number' && concentration > 0) {
-    return dose * concentration;
-  }
-  return undefined;
-}
-
-export function aggregateDoseSummary(
-  entries: ConsumptionEntry[],
-  batches: Batch[] = []
-): DoseSummary {
-  const total = entries.length;
-  const batchById = new Map(batches.map((b) => [b.id, b]));
-  const substanceMap = new Map<string, { count: number; totalMg: number; hasMg: boolean }>();
-  const methodMap = new Map<string, { count: number }>();
-
+export function aggregateRecordedQuantities(entries: ConsumptionEntry[]): RecordedQuantityGroup[] {
+  const groups = new Map<string, RecordedQuantityGroup>();
   for (const entry of entries) {
-    const sub = substanceMap.get(entry.substanceId) ?? { count: 0, totalMg: 0, hasMg: true };
-    sub.count++;
-    const batch = entry.batchId ? batchById.get(entry.batchId) : undefined;
-    const mg = doseToMg(entry.dose, entry.doseUnit, batch?.concentration);
-    if (mg === undefined) {
-      sub.hasMg = false;
+    if (entry.reversedAt) continue;
+    const identity = recordedIdentity(entry);
+    const group = groups.get(identity.id) ?? { ...identity, count: 0, byUnit: [], unresolvedCount: 0 };
+    group.count++;
+    const existing = group.byUnit.find(item => item.unit === entry.doseUnit);
+    const total = (existing?.total ?? 0) + entry.dose;
+    if (!HISTORY_UNITS.has(entry.doseUnit) || !Number.isFinite(entry.dose) || entry.dose < 0 || !Number.isFinite(total)) {
+      group.unresolvedCount++;
+    } else if (existing) {
+      existing.total = total;
     } else {
-      sub.totalMg += mg;
+      group.byUnit.push({ unit: entry.doseUnit, total });
     }
-    substanceMap.set(entry.substanceId, sub);
-
-    const m = methodMap.get(entry.methodId) ?? { count: 0 };
-    m.count++;
-    methodMap.set(entry.methodId, m);
+    groups.set(identity.id, group);
   }
-
-  const bySubstance: DoseSumBySubstance[] = [...substanceMap.entries()].map(([id, data]) => ({
-    substanceId: id,
-    label: SUBSTANCES.find((item) => item.id === id)?.name ?? entries.find((e) => e.substanceId === id)?.substanceName ?? id,
-    count: data.count,
-    totalMg: data.hasMg ? data.totalMg : undefined,
-    share: total > 0 ? data.count / total : 0,
-  })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-
-  const byMethod = [...methodMap.entries()].map(([id, data]) => ({
-    methodId: id,
-    label: METHODS.find((m) => m.id === id)?.name ?? id,
-    count: data.count,
-  })).sort((a, b) => b.count - a.count);
-
-  return { totalEntries: total, bySubstance, byMethod };
+  return [...groups.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
-
 // ─── Heatmap (calendar) ──────────────────────────────────────────────
 
 export interface HeatmapCell {
