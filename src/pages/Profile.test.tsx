@@ -90,6 +90,19 @@ describe('Profile', () => {
     expect(screen.getByPlaceholderText('Что поел?')).toBeInTheDocument();
   });
 
+  it('keeps damaged historical mood marks visible without inventing a rating or changing stored data', async () => {
+    const marks = [
+      { id: 'synthetic-intensity', timestamp: 1, mood: 'neutral' as const, intensity: 6 },
+      { id: 'synthetic-label', timestamp: 2, mood: 'unknown' as unknown as 'neutral', intensity: 2 }
+    ];
+    const original = JSON.stringify(marks);
+    vi.mocked(getMoods).mockResolvedValue(marks);
+    renderProfile();
+    expect(await screen.findByText('Сила состояния вне шкалы')).toBeInTheDocument();
+    expect(screen.getByText('Неизвестная отметка')).toBeInTheDocument();
+    expect(JSON.stringify(marks)).toBe(original);
+    expect(addMood).not.toHaveBeenCalled();
+  });
   it('keeps timer hour/minute controls and starts with defaults', async () => {
     renderProfile();
     expect(screen.getByText('Часы')).toBeInTheDocument();

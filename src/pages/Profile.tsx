@@ -445,11 +445,13 @@ export default function Profile() {
             <div className="space-y-1 pt-2">
               {moods.slice(-3).reverse().map((m) => (
                 <div key={m.id} className="flex items-center justify-between text-xs text-usnee-text2">
-                  <span>{moodLabels[m.mood]}</span>
+                  <span>{typeof moodLabels[m.mood] === 'string' ? moodLabels[m.mood] : 'Неизвестная отметка'}</span>
                   <div className="flex gap-0.5">
-                    {Array.from({ length: m.intensity }).map((_, i) => (
-                      <Star key={i} className="h-3 w-3 fill-usnee-warning text-usnee-warning" />
-                    ))}
+                    {Number.isInteger(m.intensity) && m.intensity >= 1 && m.intensity <= 5
+                      ? Array.from({ length: m.intensity }).map((_, i) => (
+                        <Star key={i} className="h-3 w-3 fill-usnee-warning text-usnee-warning" />
+                      ))
+                      : <span>Сила состояния вне шкалы</span>}
                   </div>
                 </div>
               ))}
