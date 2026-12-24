@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { ConsumptionEntry, Batch } from '../types';
+import type { ConsumptionEntry } from '../types';
 import { startOfDay } from '../utils/date';
 import {
   aggregateSimpleStats,
   filterEntriesByPeriod,
+  filterHistoricalEntriesByPeriod,
   usageStreak,
   maxUsageStreak,
   cleanStreak,
-  doseToMg,
-  aggregateDoseSummary,
+  aggregateRecordedQuantities,
   buildHeatmap,
   getCalendarWeekEntries,
 } from './stats';
@@ -45,6 +45,16 @@ describe('aggregateSimpleStats', () => {
 
 const DAY = 24 * 60 * 60 * 1000;
 
+describe('historic period boundary', () => {
+  it('uses the exact present boundary while leaving the earlier clock-grace helper intact', () => {
+    const now = Date.UTC(2026, 8, 2, 12);
+    const edge = entry('edge', 'custom', now);
+    const future = entry('future', 'custom', now + 60_000);
+    expect(filterEntriesByPeriod([edge, future], '30d', now)).toEqual([edge, future]);
+    expect(filterHistoricalEntriesByPeriod([edge, future], '30d', now)).toEqual([edge]);
+    expect(filterHistoricalEntriesByPeriod([edge, future], 'all', now)).toEqual([edge]);
+  });
+});
 describe('usageStreak', () => {
   it('counts consecutive days with entries up to today', () => {
     const now = new Date(2026, 8, 2, 18).getTime();
@@ -104,72 +114,39 @@ describe('cleanStreak', () => {
   });
 });
 
-describe('doseToMg', () => {
-  it('converts mg directly', () => {
-    expect(doseToMg(50, 'мг')).toBe(50);
-    expect(doseToMg(50, 'mg')).toBe(50);
+describe('aggregateRecordedQuantities', () => {
+  const sample = (id: string, label: string, dose: number, doseUnit: string) => ({
+    ...entry(id, 'custom', 1), substanceName: label, methodId: 'synthetic', dose, doseUnit
   });
 
-  it('converts grams to mg', () => {
-    expect(doseToMg(0.5, 'г')).toBe(500);
-    expect(doseToMg(1, 'g')).toBe(1000);
+  it('groups original units and leaves source rows intact over repeated reads', () => {
+    const records = [sample('a', 'Synthetic A', 2, 'мг'), sample('b', 'Synthetic A', 3, 'мл'),
+      sample('c', 'Synthetic A', 4, 'г'), sample('d', 'Synthetic A', 1, 'мг')];
+    const before = JSON.stringify(records);
+    expect(aggregateRecordedQuantities(records)[0]).toMatchObject({ count: 4, unresolvedCount: 0,
+      byUnit: [{ unit: 'мг', total: 3 }, { unit: 'мл', total: 3 }, { unit: 'г', total: 4 }] });
+    expect(aggregateRecordedQuantities(records)).toEqual(aggregateRecordedQuantities(records));
+    expect(JSON.stringify(records)).toBe(before);
   });
 
-  it('converts ml via concentration', () => {
-    expect(doseToMg(2, 'мл', 20)).toBe(40);
-    expect(doseToMg(0.5, 'ml', 20)).toBe(10);
+  it('counts unknown and invalid quantities separately without hiding known totals', () => {
+    const records = [sample('a', 'Synthetic A', 2, 'г'), sample('b', 'Synthetic A', 3, 'opaque'),
+      sample('c', 'Synthetic A', NaN, 'г')];
+    expect(aggregateRecordedQuantities(records)[0]).toMatchObject({ count: 3, unresolvedCount: 2,
+      byUnit: [{ unit: 'г', total: 2 }] });
   });
 
-  it('returns undefined for ml without concentration', () => {
-    expect(doseToMg(2, 'мл')).toBeUndefined();
+  it('keeps different custom labels distinct in history and count statistics', () => {
+    const records = [sample('a', 'Synthetic A', 1, 'г'), sample('b', 'Synthetic B', 2, 'г')];
+    expect(aggregateRecordedQuantities(records).map(item => item.label)).toEqual(['Synthetic A', 'Synthetic B']);
+    expect(aggregateSimpleStats(records).bySubstance.map(item => item.label)).toEqual(['Synthetic A', 'Synthetic B']);
   });
 
-  it('returns undefined for unknown units', () => {
-    expect(doseToMg(5, 'шт')).toBeUndefined();
-  });
-});
-
-describe('aggregateDoseSummary', () => {
-  it('sums mg per substance when convertible, marks undefined when not', () => {
-    const ts = Date.now();
-    const entries: ConsumptionEntry[] = [
-      { id: 'a', substanceId: 'meph', methodId: 'inject', timestamp: ts, dose: 2, doseUnit: 'мл', methodDetails: {}, alone: true, batchId: 'b1', createdAt: ts, updatedAt: ts },
-      { id: 'b', substanceId: 'meph', methodId: 'inject', timestamp: ts, dose: 1, doseUnit: 'мл', methodDetails: {}, alone: true, batchId: 'b1', createdAt: ts, updatedAt: ts },
-      { id: 'c', substanceId: 'meph', methodId: 'snort', timestamp: ts, dose: 100, doseUnit: 'мг', methodDetails: {}, alone: true, createdAt: ts, updatedAt: ts },
-    ];
-    const batches: Batch[] = [
-      { id: 'b1', substanceId: 'meph', name: '№1', totalWeight: 1000, weightUnit: 'мг', solutionVolume: 50, volumeUnit: 'мл', concentration: 20, createdAt: ts, active: true, remaining: 500 } as unknown as Batch,
-    ];
-    const result = aggregateDoseSummary(entries, batches);
-    const meph = result.bySubstance.find((s) => s.substanceId === 'meph');
-    expect(meph?.count).toBe(3);
-    expect(meph?.totalMg).toBe(40 + 20 + 100); // 2ml*20 + 1ml*20 + 100mg
-  });
-
-  it('marks totalMg undefined when any entry is unconvertible', () => {
-    const ts = Date.now();
-    const entries: ConsumptionEntry[] = [
-      { id: 'a', substanceId: 'meph', methodId: 'inject', timestamp: ts, dose: 2, doseUnit: 'мл', methodDetails: {}, alone: true, createdAt: ts, updatedAt: ts }, // no batch → no concentration
-    ];
-    const result = aggregateDoseSummary(entries, []);
-    const meph = result.bySubstance.find((s) => s.substanceId === 'meph');
-    expect(meph?.totalMg).toBeUndefined();
-    expect(meph?.count).toBe(1);
-  });
-
-  it('computes share as count/total', () => {
-    const ts = Date.now();
-    const entries: ConsumptionEntry[] = [
-      entry('1', 'meph', ts),
-      entry('2', 'meph', ts),
-      entry('3', 'mdma', ts),
-    ];
-    const result = aggregateDoseSummary(entries, []);
-    const meph = result.bySubstance.find((s) => s.substanceId === 'meph');
-    expect(meph?.share).toBeCloseTo(2 / 3);
+  it('returns no amounts for empty or cancelled-only history', () => {
+    expect(aggregateRecordedQuantities([])).toEqual([]);
+    expect(aggregateRecordedQuantities([{ ...sample('a', 'Synthetic A', 1, 'г'), reversedAt: 2 }])).toEqual([]);
   });
 });
-
 describe('buildHeatmap', () => {
   it('builds cells for each day in range with correct counts', () => {
     const now = new Date(2026, 8, 2, 18).getTime();
