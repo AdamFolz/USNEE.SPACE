@@ -264,7 +264,18 @@ function planGenericStore(
   }
   for (const row of capped) {
     if (!row || typeof row !== 'object') { skipped++; problems.push(`${store}: строка не объект`); continue; }
-    const id = saneString((row as Record<string, unknown>).id, MAX_ID_LENGTH);
+    const data = row as Record<string, unknown>;
+    const localWellness = store === 'water' || store === 'food';
+    // Вода/еда: ключ сравнения должен точно совпадать с ключом сохраняемой строки.
+    // Не обрезаем и не заменяем уже существующие ID из старых локальных файлов.
+    const id = localWellness
+      ? (typeof data.id === 'string' && data.id.trim() ? data.id : undefined)
+      : saneString(data.id, MAX_ID_LENGTH);
+    if (localWellness && (typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp)
+      || (store === 'water' && (typeof data.amount !== 'number' || !Number.isFinite(data.amount) || typeof data.unit !== 'string'))
+      || (store === 'food' && (typeof data.ate !== 'boolean' || (data.description !== undefined && typeof data.description !== 'string'))))) {
+      skipped++; problems.push(`${store}: строка не прошла проверку структуры`); continue;
+    }
     if (!id) { skipped++; problems.push(`${store}: без id`); continue; }
     if (byId.has(id)) { skipped++; problems.push(`${store}: дубликат id '${id}' внутри файла`); continue; }
     byId.set(id, { id, record: row });
