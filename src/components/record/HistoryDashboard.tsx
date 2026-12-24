@@ -2,11 +2,10 @@ import { useMemo } from 'react';
 import { Activity, Droplet, Flame } from 'lucide-react';
 import type { ConsumptionEntry, Batch } from '../../types';
 import type { HeatmapCell } from '../../domain/stats';
-import { buildHeatmap, aggregateDoseSummary, usageStreak, cleanStreak } from '../../domain/stats';
+import { buildHeatmap, aggregateRecordedQuantities, filterHistoricalEntriesByPeriod, usageStreak, cleanStreak } from '../../domain/stats';
 import { Surface } from '../ui';
 import { formatCountRu, RECORD_FORMS } from '../../utils/pluralize';
 
-const DAY = 24 * 60 * 60 * 1000;
 const HEATMAP_DAYS = 84; // ~12 weeks
 
 const INTENSITY_COLORS = [
@@ -17,21 +16,17 @@ const INTENSITY_COLORS = [
   'bg-usnee-brand'
 ];
 
-function formatMg(mg: number): string {
-  if (mg >= 1000) return `${(mg / 1000).toFixed(1)} г`;
-  if (mg >= 1) return `${Math.round(mg)} мг`;
-  return `${(mg * 1000).toFixed(0)} мкг`;
-}
-
 function formatDateLabel(ts: number): string {
   return new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 }
 
-export function HistoryDashboard({ entries, batches }: { entries: ConsumptionEntry[]; batches: Batch[] }) {
-  const heatmap = useMemo(() => buildHeatmap(entries, HEATMAP_DAYS), [entries]);
-  const doseSummary = useMemo(() => aggregateDoseSummary(entries, batches), [entries, batches]);
-  const usageDays = useMemo(() => usageStreak(entries), [entries]);
-  const cleanDays = useMemo(() => cleanStreak(entries, Date.now()), [entries]);
+export function HistoryDashboard({ entries }: { entries: ConsumptionEntry[]; batches: Batch[] }) {
+  const liveEntries = useMemo(() => entries.filter(entry => !entry.reversedAt), [entries]);
+  const monthEntries = useMemo(() => filterHistoricalEntriesByPeriod(liveEntries, '30d'), [liveEntries]);
+  const heatmap = useMemo(() => buildHeatmap(liveEntries, HEATMAP_DAYS), [liveEntries]);
+  const recorded = useMemo(() => aggregateRecordedQuantities(monthEntries), [monthEntries]);
+  const usageDays = useMemo(() => usageStreak(liveEntries), [liveEntries]);
+  const cleanDays = useMemo(() => cleanStreak(liveEntries, Date.now()), [liveEntries]);
 
   const weeks = useMemo(() => {
     const result: HeatmapCell[][] = [];
@@ -42,11 +37,8 @@ export function HistoryDashboard({ entries, batches }: { entries: ConsumptionEnt
   }, [heatmap]);
 
   const visibleWeeks = weeks.slice(-12);
-  const totalEntries = entries.length;
-  const totalEntries30d = useMemo(
-    () => entries.filter((entry) => entry.timestamp >= Date.now() - 30 * DAY).length,
-    [entries]
-  );
+  const totalEntries = liveEntries.length;
+  const totalEntries30d = monthEntries.length;
 
   return (
     <div className="space-y-3">
@@ -102,25 +94,26 @@ export function HistoryDashboard({ entries, batches }: { entries: ConsumptionEnt
         </div>
       </Surface>
 
-      {doseSummary.bySubstance.length > 0 && (
+      {recorded.length > 0 && (
         <Surface className="p-3">
           <p className="mb-1.5 flex items-center gap-1.5 text-caption uppercase text-usnee-text3">
             <Droplet className="h-3.5 w-3.5 text-usnee-accent" aria-hidden="true" />
-            Суммы доз
+            Записанные количества · 30 дней
           </p>
           <div className="divide-y divide-usnee-borderSubtle">
-            {doseSummary.bySubstance.slice(0, 5).map((item) => (
-              <div key={item.substanceId} className="flex items-baseline justify-between gap-2 py-1.5 text-body-sm">
-                <span className="min-w-0 flex-1 truncate text-usnee-text2">{item.label}</span>
-                <span className="font-bold tabular-nums">
-                  {item.totalMg !== undefined ? formatMg(item.totalMg) : formatCountRu(item.count, RECORD_FORMS)}
-                </span>
+            {recorded.map(item => (
+              <div key={item.id} className="space-y-1 py-2 text-body-sm">
+                <span className="font-semibold text-usnee-text2">{item.label}</span>
+                {item.byUnit.length > 0 && (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 font-bold tabular-nums">
+                    {item.byUnit.map(({ unit, total }) => <span key={unit}>{total.toLocaleString('ru-RU', { maximumSignificantDigits: 15 })} {unit}</span>)}
+                  </div>
+                )}
+                {item.unresolvedCount > 0 && <p className="text-caption text-usnee-text3">Неучтённые количества: {formatCountRu(item.unresolvedCount, RECORD_FORMS)}</p>}
               </div>
             ))}
           </div>
-          {doseSummary.bySubstance.some((item) => item.totalMg === undefined) && (
-            <p className="mt-1 text-caption text-usnee-text3">Без концентрации партии — счётчиками, не суммой</p>
-          )}
+          <p className="mt-1 text-caption text-usnee-text3">Единицы из записей показаны отдельно, без пересчёта.</p>
         </Surface>
       )}
     </div>

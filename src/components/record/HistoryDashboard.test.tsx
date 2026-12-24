@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HistoryDashboard } from './HistoryDashboard';
-import type { ConsumptionEntry, Batch } from '../../types';
+import type { ConsumptionEntry } from '../../types';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = new Date(2026, 8, 2, 18).getTime();
@@ -21,15 +21,6 @@ function entry(id: string, substanceId: string, ts: number, dose = 1, doseUnit =
     timestamp: ts, dose, doseUnit,
     methodDetails: {}, alone: true, createdAt: ts, updatedAt: ts,
     batchId,
-  };
-}
-
-function batch(id: string, substanceId: string, concentration: number): Batch {
-  return {
-    id, substanceId, name: 'Партия ' + id,
-    totalWeight: 1, weightUnit: 'г',
-    solutionVolume: 10, volumeUnit: 'мл',
-    concentration, createdAt: 1, active: true, remaining: 10,
   };
 }
 
@@ -63,29 +54,17 @@ describe('HistoryDashboard', () => {
     expect(cells.length).toBeGreaterThan(70); // 84 days + Mon padding (~84-90)
   });
 
-  it('shows mg sum when concentration is known', () => {
-    const batches = [batch('b1', 'meph', 100)];
-    const entries = [entry('1', 'meph', now, 0.5, 'мл', 'b1')];
-    render(<HistoryDashboard entries={entries} batches={batches} />);
-    expect(screen.getByText('Суммы доз')).toBeInTheDocument();
-    expect(screen.getByText('Мефедрон')).toBeInTheDocument();
-    // 0.5 мл × 100 мг/мл = 50 мг
-    expect(screen.getByText('50 мг')).toBeInTheDocument();
-  });
-
-  it('shows counter (no mg) without concentration — no number duplication', () => {
-    // substance has entries but no batch/concentration → fallback to formatCountRu
-    const entries = [
-      entry('1', 'meph', now),
-      entry('2', 'meph', now - DAY),
-    ];
+  it('shows the recorded volume without deriving mass', () => {
+    const entries = [{ ...entry('s', 'custom', now - DAY, 2, 'мл'), substanceName: 'Synthetic volume' }];
     render(<HistoryDashboard entries={entries} batches={[]} />);
-    // Should show "2 записи" — the count word, NOT "2 × 2 записи"
-    expect(screen.getAllByText('2 записи').length).toBeGreaterThanOrEqual(1);
-    // Must NOT show the duplicated form
-    expect(screen.queryByText('2 × 2 записи')).not.toBeInTheDocument();
+    expect(screen.getByText('Synthetic volume').parentElement).toHaveTextContent('2 мл');
   });
 
+  it('counts unrecognised quantities rather than guessing a unit', () => {
+    const entries = [{ ...entry('s', 'custom', now - DAY, 2, 'opaque'), substanceName: 'Synthetic unknown' }];
+    render(<HistoryDashboard entries={entries} batches={[]} />);
+    expect(screen.getByText('Synthetic unknown').parentElement).toHaveTextContent('Неучтённые количества: 1 запись');
+  });
   it('shows empty state gracefully', () => {
     render(<HistoryDashboard entries={[]} batches={[]} />);
     expect(screen.getByText('0 записей')).toBeInTheDocument();
