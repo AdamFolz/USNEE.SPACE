@@ -21,7 +21,7 @@ import { useNavigate } from 'react-router-dom';
 import type { ConsumptionEntry, MoodEntry, SleepEntry, Batch, WaterEntry } from '../types';
 import { getEntries, getMoods, getSleep, getWater, getBatches } from '../utils/db';
 import { startOfDay } from '../utils/date';
-import { aggregateSimpleStats, cleanStreak, filterEntriesByPeriod, type StatsPeriod } from '../domain/stats';
+import { aggregateSimpleStats, cleanStreak, filterHistoricalEntriesByPeriod, type StatsPeriod } from '../domain/stats';
 import { evaluateUnlockedAchievements } from '../domain/achievements';
 import { countRankEligibleAchievements, daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
 import { RANK_ICONS, RANK_TONE } from '../constants/rankVisuals';
@@ -91,7 +91,7 @@ export function Progress() {
     return Array.from({ length: 7 }, (_, index) => today - (6 - index) * DAY);
   }, []);
 
-  const periodEntries = useMemo(() => filterEntriesByPeriod(entries, period), [entries, period]);
+  const periodEntries = useMemo(() => filterHistoricalEntriesByPeriod(entries, period), [entries, period]);
   const simpleStats = useMemo(() => aggregateSimpleStats(periodEntries), [periodEntries]);
 
   const activeDays = useMemo(() => new Set(entries.map((entry) => startOfDay(entry.timestamp))), [entries]);

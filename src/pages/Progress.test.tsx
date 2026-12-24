@@ -85,6 +85,15 @@ describe('Progress summary', () => {
     expect(within(summary).getByText('За выбранный период записей нет.')).toBeInTheDocument();
   });
 
+  it('excludes future clock-skew observations from the selected 30-day history', async () => {
+    mockedEntries.mockResolvedValue([{ ...baseEntry, id: 'synthetic-future', substanceId: 'custom',
+      substanceName: 'SYNTH-FUTURE', methodId: 'synthetic', timestamp: Date.now() + 60_000 }]);
+    renderProgress();
+    const summary = await screen.findByRole('region', { name: 'Сводка' });
+    await userEvent.click(within(summary).getByRole('button', { name: '30 дней' }));
+    expect(await within(summary).findByText('За выбранный период записей нет.')).toBeInTheDocument();
+    expect(within(summary).queryByText('SYNTH-FUTURE')).not.toBeInTheDocument();
+  });
   it('renders the insights section with an honest note when data is poor', async () => {
     mockedEntries.mockResolvedValue([]);
     renderProgress();
