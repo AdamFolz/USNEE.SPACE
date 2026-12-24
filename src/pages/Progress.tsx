@@ -21,6 +21,8 @@ import { useNavigate } from 'react-router-dom';
 import type { ConsumptionEntry, MoodEntry, SleepEntry, Batch, WaterEntry } from '../types';
 import { getEntries, getMoods, getSleep, getWater, getBatches } from '../utils/db';
 import { startOfDay } from '../utils/date';
+import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
+import { summarizeRecordedWater } from '../domain/waterHistory';
 import { aggregateSimpleStats, cleanStreak, filterHistoricalEntriesByPeriod, type StatsPeriod } from '../domain/stats';
 import { evaluateUnlockedAchievements } from '../domain/achievements';
 import { countRankEligibleAchievements, daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
@@ -99,7 +101,7 @@ export function Progress() {
   const moodCount = moods.filter((item) => item.timestamp >= last7[0]).length;
   const sleepMinutes = sleep.filter((item) => item.duration && item.endTime && item.endTime >= last7[0])
     .reduce((sum, item) => sum + (item.duration || 0), 0) / 60_000;
-  const waterAmount = water.filter((item) => item.timestamp >= last7[0]).reduce((sum, item) => sum + item.amount, 0);
+  const waterSummary = summarizeRecordedWater(water, last7[0]);
 
   const liveEntries = useMemo(() => entries.filter((entry) => !entry.reversedAt), [entries]);
   const unlocked = useMemo(
@@ -148,7 +150,9 @@ export function Progress() {
     { icon: CalendarCheck, label: 'Дни без записей', value: cleanDays, suffix: 'подряд', tone: 'text-usnee-success' },
     { icon: HeartPulse, label: 'Самочувствие', value: moodCount, suffix: 'отметок', tone: 'text-usnee-accent' },
     { icon: Moon, label: 'Сон', value: sleepMinutes ? Math.round(sleepMinutes / 60 * 10) / 10 : '—', suffix: 'часов', tone: 'text-usnee-info' },
-    { icon: Droplets, label: 'Вода', value: waterAmount || '—', suffix: waterAmount ? 'мл' : 'пока нет', tone: 'text-usnee-cyan' },
+    { icon: Droplets, label: 'Вода', value: waterSummary.knownCount ? waterSummary.totalMl : '—',
+      suffix: waterSummary.knownCount ? 'мл' : waterSummary.unresolvedCount ? 'нет значения в мл' : 'пока нет', tone: 'text-usnee-cyan',
+      detail: waterSummary.unresolvedCount ? `Неучтённые количества воды: ${formatCountRu(waterSummary.unresolvedCount, RECORD_FORMS)}` : undefined },
     { icon: Timer, label: 'Регулярность', value: `${Math.round(regularity * 100)}%`, suffix: 'дней с записью', tone: 'text-usnee-brand' },
     { icon: FlaskConical, label: 'Ачивки', value: unlocked.size, suffix: `из ${totalAchievements}`, tone: 'text-usnee-warning' }
   ];
@@ -257,12 +261,13 @@ export function Progress() {
           </Surface>
 
           <div className="grid grid-cols-2 gap-3">
-            {cards.map(({ icon: Icon, label, value, suffix, tone }, index) => (
+            {cards.map(({ icon: Icon, label, value, suffix, tone, detail }, index) => (
               <Surface key={label} className="animate-stagger-in p-4" style={{ animationDelay: `${index * 60}ms` }}>
                 <Icon className={`h-5 w-5 ${tone}`} aria-hidden="true" />
                 <p className="mt-3 text-caption uppercase text-usnee-text3">{label}</p>
                 <p className="mt-1 text-title-xl tabular-nums">{value}</p>
                 <p className="text-caption text-usnee-text2">{suffix}</p>
+                  {detail && <p className="text-caption text-usnee-text2">{detail}</p>}
               </Surface>
             ))}
           </div>

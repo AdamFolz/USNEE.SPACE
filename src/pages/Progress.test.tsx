@@ -85,6 +85,18 @@ describe('Progress summary', () => {
     expect(within(summary).getByText('За выбранный период записей нет.')).toBeInTheDocument();
   });
 
+  it('does not present weekly water marks with unmatched units or future dates as millilitres', async () => {
+    const now = Date.now();
+    mockedWater.mockResolvedValue([
+      { id: 'synthetic-ml', timestamp: now, amount: 2, unit: 'мл' },
+      { id: 'synthetic-other', timestamp: now, amount: 3, unit: 'opaque' },
+      { id: 'synthetic-future', timestamp: now + 60_000, amount: 5, unit: 'мл' }
+    ]);
+    mockedEntries.mockResolvedValue([]);
+    renderProgress();
+    const note = await screen.findByText(/Неучтённые количества воды: 1 запись/);
+    expect(note.parentElement).toHaveTextContent('2');
+  });
   it('excludes future clock-skew observations from the selected 30-day history', async () => {
     mockedEntries.mockResolvedValue([{ ...baseEntry, id: 'synthetic-future', substanceId: 'custom',
       substanceName: 'SYNTH-FUTURE', methodId: 'synthetic', timestamp: Date.now() + 60_000 }]);

@@ -90,6 +90,28 @@ describe('Profile', () => {
     expect(screen.getByPlaceholderText('Что поел?')).toBeInTheDocument();
   });
 
+  it('keeps saved water units distinct and retains the actual saved row after adding a local mark', async () => {
+    const now = Date.now();
+    const observations = [
+      { id: 'synthetic-ml', timestamp: now, amount: 2, unit: 'мл' },
+      { id: 'synthetic-other', timestamp: now, amount: 3, unit: 'opaque' },
+      { id: 'synthetic-future', timestamp: now + 60_000, amount: 5, unit: 'мл' }
+    ];
+    const before = JSON.stringify(observations); vi.mocked(getWater).mockResolvedValue(observations);
+    renderProfile();
+    expect(await screen.findByText('Сегодня: 2 мл')).toBeInTheDocument();
+    expect(screen.getByText('Неучтённые количества воды: 1 запись')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '+250 мл' }));
+    expect(await screen.findByText('Сегодня: 252 мл')).toBeInTheDocument();
+    expect(addWater).toHaveBeenCalledOnce();
+    expect(JSON.stringify(observations)).toBe(before);
+  });
+  it('does not claim zero millilitres when the only recorded water quantity is in another unit', async () => {
+    vi.mocked(getWater).mockResolvedValue([{ id: 'synthetic-only-other', timestamp: Date.now(), amount: 3, unit: 'opaque' }]);
+    renderProfile();
+    expect(await screen.findByText('Сегодня: нет значения в мл')).toBeInTheDocument();
+    expect(screen.getByText('Неучтённые количества воды: 1 запись')).toBeInTheDocument();
+  });
   it('shows only counts of past weekly records, never comparing quantities in different units', async () => {
     const now = Date.now();
     const monday = new Date(now - 7 * 86400000);

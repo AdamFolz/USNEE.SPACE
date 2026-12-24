@@ -12,7 +12,8 @@ import { evaluateUnlockedAchievements } from '../domain/achievements';
 import { xpForAchievement, getAchievementTier } from '../domain/gamification';
 import { generateId, startOfDay, startOfWeek } from '../utils/date';
 import { filterHistoricalEntriesByPeriod } from '../domain/stats';
-import { MoodEntry, ConsumptionEntry, SleepEntry } from '../types';
+import { summarizeRecordedWater } from '../domain/waterHistory';
+import { MoodEntry, ConsumptionEntry, SleepEntry, WaterEntry } from '../types';
 import {
   Moon, Sun, Star, Utensils, Droplets, Timer, Calendar, Award,
   TrendingUp, Check, X, Plus, Minus, Activity, Settings, Zap
@@ -37,7 +38,7 @@ export default function Profile() {
   const [entries, setEntries] = useState<ConsumptionEntry[]>([]);
   const [moods, setMoods] = useState<MoodEntry[]>([]);
   const [sleepList, setSleepList] = useState<SleepEntry[]>([]);
-  const [waterList, setWaterList] = useState<{ amount: number; timestamp: number }[]>([]);
+  const [waterList, setWaterList] = useState<WaterEntry[]>([]);
   const [foodList, setFoodList] = useState<{ description?: string; timestamp: number }[]>([]);
   const [activeSleep, setActiveSleep] = useState<SleepEntry | null>(null);
   const [moodIntensity, setMoodIntensity] = useState(3);
@@ -137,8 +138,8 @@ export default function Profile() {
   }, [timers, activeTimerId]);
 
   const todayWater = useMemo(() => {
-    const start = startOfDay(Date.now());
-    return waterList.filter((w) => w.timestamp >= start).reduce((s, w) => s + w.amount, 0);
+    const now = Date.now();
+    return summarizeRecordedWater(waterList, startOfDay(now), now);
   }, [waterList]);
 
   const todayFood = useMemo(() => {
@@ -228,7 +229,7 @@ export default function Profile() {
       unit: 'мл'
     };
     await addWater(entry);
-    setWaterList((prev) => [...prev, { amount: 250, timestamp: Date.now() }]);
+    setWaterList((prev) => [...prev, entry]);
   };
 
   const startTimer = () => {
@@ -481,7 +482,8 @@ export default function Profile() {
           <div className="flex items-center justify-between rounded-lg bg-usnee-surface2 p-3">
             <div>
               <p className="text-sm font-medium text-usnee-text">Вода</p>
-              <p className="text-xs text-usnee-text2">Сегодня: {todayWater} мл</p>
+              <p className="text-xs text-usnee-text2">Сегодня: {todayWater.knownCount || todayWater.unresolvedCount === 0 ? `${todayWater.totalMl} мл` : 'нет значения в мл'}</p>
+              {todayWater.unresolvedCount > 0 && <p className="text-xs text-usnee-text2">Неучтённые количества воды: {formatCountRu(todayWater.unresolvedCount, RECORD_FORMS)}</p>}
             </div>
             <button
               onClick={handleWater}
