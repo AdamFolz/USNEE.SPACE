@@ -63,7 +63,7 @@ export function UpdateBanner() {
         <p className="text-body-md font-semibold text-usnee-text">Доступна новая версия</p>
         {blockedByDraft ? (
           <p className="mt-1 text-body-sm text-usnee-text2">
-            У вас незаполненная запись — обновление применю, когда закончите.
+            У тебя незавершённая запись. Сохрани её или откажись от черновика, затем снова нажми «Обновить».
           </p>
         ) : (
           <div className="mt-3 flex gap-2">
