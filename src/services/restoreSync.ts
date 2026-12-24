@@ -46,14 +46,14 @@ export function listServerEntries(config: SyncTransportConfig, pageSize = SERVER
 
 // Payload create-операции → локальная запись. Поля, которые на сервер не уезжали
 // (methodDetails, trigger, геолокация), восстановлены быть не могут — пустуют осознанно.
-function toEntry(record: ServerEntryRecord, knownSiteIds: ReadonlySet<string>): ConsumptionEntry | null {
+function toEntry(record: ServerEntryRecord): ConsumptionEntry | null {
   const payload = record.payload;
   const timestamp = payload.occurredAt ? Date.parse(payload.occurredAt) : NaN;
   if (!payload.entryId || !payload.substanceId || !payload.methodId || !payload.amount || !Number.isFinite(timestamp)) return null;
   const updatedAt = Number.isFinite(Date.parse(record.updatedAt)) ? Date.parse(record.updatedAt) : Date.now();
-  // Ссылку на точку восстанавливаем только если справочник знает такую точку: висячий siteId
-  // хуже пустого. Текстовая подпись места (legacy) сохраняется всегда.
-  const siteId = typeof payload.siteId === 'string' && knownSiteIds.has(payload.siteId) ? payload.siteId : undefined;
+  // Историческая ссылка сохраняется даже без локального справочника:
+  // карта уже поддерживает orphan-записи. Не создаём точку и не подменяем её id.
+  const siteId = typeof payload.siteId === 'string' && payload.siteId.trim() ? payload.siteId : undefined;
   const injectionSite = typeof payload.injectionSite === 'string' && payload.injectionSite ? payload.injectionSite : undefined;
   return {
     id: payload.entryId, substanceId: payload.substanceId, substanceName: payload.substanceName,
@@ -131,10 +131,9 @@ export async function restoreFromServer(options: { config?: SyncTransportConfig 
     return { status: 'error', restored: 0 };
   }
   const database = await getDB();
-  const [entries, operations, batches, movements, sites] = await Promise.all([
-    database.getAll('entries'), database.getAll('outbox'), database.getAll('batches'), database.getAll('batchMovements'), database.getAll('injectionSites')
+  const [entries, operations, batches, movements] = await Promise.all([
+    database.getAll('entries'), database.getAll('outbox'), database.getAll('batches'), database.getAll('batchMovements')
   ]);
-  const knownSiteIds = new Set(sites.map((site) => site.id));
   const known = new Set(entries.map((entry) => entry.id));
   const inflight = new Set(operations.map((operation) => operation.entityId));
   const knownBatches = new Set(batches.map((batch) => batch.id));
@@ -194,7 +193,7 @@ export async function restoreFromServer(options: { config?: SyncTransportConfig 
         skipped++;
         continue;
       }
-      const entry = toEntry(record, knownSiteIds);
+      const entry = toEntry(record);
       if (!entry || !isConsumptionEntry(entry)) { invalid++; continue; }
       // Партия не восстановилась (tombstone / живой outbox / нет на сервере): битую ссылку
       // обнуляем, потерю помечаем в entrySync.

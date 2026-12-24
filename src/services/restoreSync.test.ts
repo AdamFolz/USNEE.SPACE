@@ -66,11 +66,11 @@ const urlsFor = (fetchMock: ReturnType<typeof vi.fn>, route: string) =>
 // с предыдущими тестами, чьё соединение закрыто только их модульным closeDB — delete висит наblocked.
 async function reset(): Promise<void> {
   const database = await getDB();
-  const tx = database.transaction(['entries', 'outbox', 'batches', 'entrySync', 'batchMovements'], 'readwrite');
+  const tx = database.transaction(['entries', 'outbox', 'batches', 'entrySync', 'batchMovements', 'injectionSites'], 'readwrite');
   await Promise.all([
     tx.objectStore('entries').clear(), tx.objectStore('outbox').clear(),
     tx.objectStore('batches').clear(), tx.objectStore('entrySync').clear(),
-    tx.objectStore('batchMovements').clear()
+    tx.objectStore('batchMovements').clear(), tx.objectStore('injectionSites').clear()
   ]);
   await tx.done;
 }
@@ -90,21 +90,30 @@ describe('restoreFromServer — мерж-дополнение (ADR 0004)', () =>
     expect((await getEntryById('s1'))?.timestamp).toBe(Date.parse('2026-11-30T10:00:00.000Z'));
   });
 
-  it('siteId восстанавливается только для известной точки, injectionSite сохраняется', async () => {
+  it('исторический siteId и подпись сохраняются независимо от наличия точки', async () => {
     const database = await getDB();
     await database.put('injectionSites', { id: 's-known', zoneId: 'upper-arms', label: 'плечо', createdAt: 1, updatedAt: 1 });
     stubFetch({
       entries: [
         serverRecord('k1', { payload: { ...serverRecord('k1').payload, methodId: 'inject', siteId: 's-known', injectionSite: 'плечо', injectionRoute: 'в/м (внутримышечно)' } }),
-        serverRecord('k2', { payload: { ...serverRecord('k2').payload, siteId: 's-missing' } })
+        serverRecord('k2', { payload: { ...serverRecord('k2').payload, siteId: 's-missing', injectionSite: 'SYNTH-LABEL' } }),
+        serverRecord('k3', { payload: { ...serverRecord('k3').payload, siteId: 's-id-only' } }),
+        serverRecord('k4', { payload: { ...serverRecord('k4').payload, siteId: ' ', injectionSite: 'LEGACY-LABEL' } })
       ]
     });
-    expect((await restoreFromServer({ config })).restored).toBe(2);
+    expect((await restoreFromServer({ config })).restored).toBe(4);
     expect((await getEntryById('k1'))?.siteId).toBe('s-known');
     expect((await getEntryById('k1'))?.injectionSite).toBe('плечо');
     expect((await getEntryById('k1'))?.methodDetails).toEqual({ site: 'плечо', route: 'в/м (внутримышечно)' });
-    // Висячая ссылка на неизвестную точку не восстанавливается.
-    expect((await getEntryById('k2'))?.siteId).toBeUndefined();
+    expect((await getEntryById('k2'))?.siteId).toBe('s-missing');
+    expect((await getEntryById('k2'))?.injectionSite).toBe('SYNTH-LABEL');
+    expect((await getEntryById('k3'))?.siteId).toBe('s-id-only');
+    expect((await getEntryById('k3'))?.injectionSite).toBeUndefined();
+    expect((await getEntryById('k4'))?.siteId).toBeUndefined();
+    expect((await getEntryById('k4'))?.injectionSite).toBe('LEGACY-LABEL');
+    expect((await database.getAll('injectionSites')).map((site) => site.id)).toEqual(['s-known']);
+    expect((await restoreFromServer({ config })).restored).toBe(0);
+    expect((await getEntries())).toHaveLength(4);
   });
 
   it('не перезаписывает существующую локальную запись', async () => {
