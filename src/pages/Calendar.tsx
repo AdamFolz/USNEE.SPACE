@@ -21,7 +21,7 @@ import {
   MapPin
 } from 'lucide-react';
 import { getEntriesBetween, getInjectionSites } from '../utils/db';
-import { siteZoneLabel } from '../domain/injectionSites';
+import { recordedSiteName, siteZoneLabel } from '../domain/injectionSites';
 import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
 import { SUBSTANCES } from '../constants/substances';
 import { METHODS } from '../constants/methods';
@@ -360,10 +360,10 @@ function Calendar() {
                       <span className="text-xs text-usnee-text2">
                         {getMethodName(entry.methodId, entry.methodName)}
                       </span>
-                      {entry.siteId && siteNames[entry.siteId] && (
+                      {recordedSiteName(entry, siteNames) && (
                         <span className="flex items-center gap-1 rounded-md bg-usnee-surface2 px-2 py-0.5 text-xs text-usnee-text2">
                           <MapPin className="h-3 w-3" />
-                          {siteNames[entry.siteId]}
+                          {recordedSiteName(entry, siteNames)}
                         </span>
                       )}
                     </div>

@@ -86,6 +86,19 @@ describe('Calendar', () => {
     expect(container).toBeDefined();
   });
 
+  it('displays stored legacy labels and unresolved historical places without inventing zones', async () => {
+    const timestamp = new Date(2026, 8, 15, 12).getTime();
+    mockedSites.mockResolvedValue([]);
+    mockedBetween.mockResolvedValue([
+      { ...base, id: 'legacy', siteId: 'gone', injectionSite: 'SYNTH-LABEL', timestamp } as ConsumptionEntry,
+      { ...base, id: 'unresolved', siteId: 'gone2', timestamp } as ConsumptionEntry
+    ]);
+    render(<Calendar />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: /^15\b/ }));
+    expect(screen.getByText('SYNTH-LABEL')).toBeInTheDocument();
+    expect(screen.getByText('Место вне справочника')).toBeInTheDocument();
+  });
   it('empty month does not crash and shows neutral summary', async () => {
     mockedBetween.mockResolvedValue([]);
     render(<Calendar />);

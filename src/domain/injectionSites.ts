@@ -77,6 +77,13 @@ export function siteZoneLabel(id: SiteZoneId | string | undefined | null): strin
   return ZONE_BY_ID.get(id as SiteZoneId)?.label ?? String(id);
 }
 
+/** Read-only подпись исторической записи: не создаёт точку и не угадывает зону. */
+export function recordedSiteName(entry: ConsumptionEntry, names: Record<string, string>): string {
+  const known = entry.siteId ? names[entry.siteId] : undefined;
+  if (typeof known === 'string' && known.trim()) return known;
+  if (typeof entry.injectionSite === 'string' && entry.injectionSite.trim()) return entry.injectionSite;
+  return entry.siteId ? 'Место вне справочника' : '';
+}
 /** Старые свободные тексты места (`methodDetails.site`) → зона, для предвыбора таба. */
 const LEGACY_SITE_ZONES: Record<string, SiteZoneId> = {
   'вена локтя': 'elbows',

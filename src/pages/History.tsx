@@ -9,7 +9,7 @@ import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
 import { reverseEntryById } from '../services/entryActions';
 import { trackEvent } from '../integrations/analytics';
 import { lastRecordContextFromEntry } from '../domain/record';
-import { siteZoneLabel } from '../domain/injectionSites';
+import { recordedSiteName, siteZoneLabel } from '../domain/injectionSites';
 import { useAppStore } from '../stores/appStore';
 import { SUBSTANCES } from '../constants/substances';
 import { BottomSheet, Button, Dialog, InlineNotice, StatusBadge, Surface, TopBar } from '../components/ui';
@@ -127,6 +127,7 @@ export function History() {
     return (
       <div className="space-y-3">
         {entries.map((entry) => {
+          const recordedSite = recordedSiteName(entry, siteNames);
           const sync = syncById[entry.id];
           const diverged = Boolean(sync?.divergedAt);
           const tone =
@@ -179,7 +180,7 @@ export function History() {
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate text-caption tabular-nums text-usnee-text2">
                       {entry.dose} {entry.doseUnit} · {entry.methodName || entry.methodId}
-                      {entry.siteId && siteNames[entry.siteId] ? ` · ${siteNames[entry.siteId]}` : ''}
+                      {recordedSite ? ` · ${recordedSite}` : ''}
                     </span>
                     <StatusBadge tone={tone} className="min-h-6 shrink-0 px-2 text-[10px]">{label}</StatusBadge>
                   </span>
@@ -212,7 +213,7 @@ export function History() {
         })}
       </div>
     );
-  }, [entries, loading, syncById]);
+  }, [entries, loading, syncById, siteNames]);
 
   const eyebrow = loading ? 'Загрузка…' : formatCountRu(entries.length, RECORD_FORMS);
 
@@ -229,7 +230,7 @@ export function History() {
       <BottomSheet open={Boolean(selected)} onClose={() => setSelected(null)} title="Запись">
         {selected && (
           <div className="space-y-3">
-            <RecordSummary entry={selected} siteName={selected.siteId ? siteNames[selected.siteId] : undefined} />
+            <RecordSummary entry={selected} siteName={recordedSiteName(selected, siteNames)} />
           </div>
         )}
       </BottomSheet>
