@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      root_view:
+        description: 'Which page opens at / (diary = routing-only rollback)'
+        type: choice
+        default: landing
+        options: [landing, diary]
 
 # Минимальные права по умолчанию: pages:write только у deploy-job.
 permissions:
@@ -20,6 +26,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      USNEE_ROOT_VIEW: ${{ inputs.root_view || 'landing' }}
     permissions:
       contents: read # build не выкладывает — pages:write ему не положен
     steps:

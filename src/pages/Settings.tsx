@@ -756,7 +756,7 @@ export default function Settings() {
           </div>
           <DiaryRoadmap />
           <a
-            href="/#intro"
+            href="/landing/#intro"
             target="_blank"
             rel="noopener noreferrer"
             className="big-tap flex w-full items-center justify-between rounded-lg bg-usnee-surface2 px-3 py-2 text-sm text-usnee-text transition-all active:scale-95"

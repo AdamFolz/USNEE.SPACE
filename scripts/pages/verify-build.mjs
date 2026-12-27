@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
-const dist = resolve('dist');
+const dist = resolve(process.argv[2] || 'dist');
+const diaryFirst = process.env.USNEE_ROOT_VIEW === 'diary';
 const read = p => readFileSync(join(dist, p), 'utf8');
 for (const path of ['index.html', 'app/index.html', 'landing/index.html', 'privacy/index.html',
   'terms/index.html', '404.html', 'CNAME', 'sw.js', 'app/sw.js', 'app/telegram-web-app.js'])
@@ -10,10 +11,11 @@ for (const path of ['index.html', 'app/index.html', 'landing/index.html', 'priva
 for (const path of ['proto', 'app/proto', 'app/landing', 'app/terms', 'app/privacy', 'assets'])
   assert.ok(!existsSync(join(dist, path)), 'unexpected ' + path);
 assert.equal(read('CNAME').trim(), 'usnee.space');
-const landing = read('index.html');
+const landing = read(diaryFirst ? 'landing/index.html' : 'index.html');
 assert.ok(landing.includes('id="legacy-app-launch"') && landing.includes('class="open-diary" href="/app/"'));
 assert.ok(!landing.includes('id="boot-fallback"'));
-assert.ok(read('landing/index.html').includes("location.replace('/' + location.search + location.hash)"));
+if (diaryFirst) assert.ok(read('index.html').includes("location.replace('/app/' + location.search + location.hash)"));
+else assert.ok(read('landing/index.html').includes("location.replace('/' + location.search + location.hash)"));
 assert.match(read('404.html'), /href="\/app\/"/);
 const app = read('app/index.html');
 assert.match(app, /id="boot-fallback"/);
@@ -38,4 +40,4 @@ assert.equal(manifest.id, '/'); assert.equal(manifest.start_url, '/app/'); asser
 for (const icon of manifest.icons) assert.ok(icon.src.startsWith('/app/') && existsSync(join(dist, icon.src)));
 assert.notEqual(read('sw.js'), read('app/sw.js'));
 assert.doesNotMatch(read('app/sw.js'), /url:\s*["'](?:landing\/|privacy\/|terms\/|404\.html)/);
-console.log('Pages artifact OK: root landing, /app/ assets, manifest identity/scope, root migration, legal, redirect, 404.');
+console.log('Pages artifact OK (' + (diaryFirst ? 'app-first rollback' : 'landing-first') + '): routes, assets, manifest identity/scope, SW, legal and 404.');

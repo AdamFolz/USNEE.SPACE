@@ -7,6 +7,11 @@ const legal = ['privacy', 'terms'];
 const rootFiles = new Set([...legal, '404.html']);
 
 export default function siteLayout() {
+  const rootView = process.env.USNEE_ROOT_VIEW || 'landing';
+  if (!['landing', 'diary'].includes(rootView)) throw Error('Unknown USNEE_ROOT_VIEW');
+  // Routing-only rollback: /app/ and the worker/storage identity never move again.
+  const homePage = rootView === 'diary' ? 'scripts/pages/app-first.html' : landing;
+  const oldLandingPage = rootView === 'diary' ? landing : redirect;
   let config;
   return {
     name: 'usnee-site-layout',
@@ -17,8 +22,8 @@ export default function siteLayout() {
       server.middlewares.use((req, res, next) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         const path = (req.url || '/').split('?')[0];
-        const src = path === '/' || path === '/index.html' ? landing :
-          /^\/landing(?:\/|\/index\.html)?$/.test(path) ? redirect :
+        const src = path === '/' || path === '/index.html' ? homePage :
+          /^\/landing(?:\/|\/index\.html)?$/.test(path) ? oldLandingPage :
           /^\/(privacy|terms)(?:\/|\/index\.html)?$/.test(path) ? 'public/' + path.split('/')[1] + '/index.html' : null;
         if (!src) return next();
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -41,10 +46,10 @@ export default function siteLayout() {
         // Older installed app metadata still requests its original manifest/icon URLs.
         for (const f of ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'usnee-splash-icon.svg'])
           copyFileSync(join(app, f), join(out, f));
-        copyFileSync(join(config.root, landing), join(out, 'index.html'));
+        copyFileSync(join(config.root, homePage), join(out, 'index.html'));
         copyFileSync(join(config.root, 'scripts/pages/legacy-sw.js'), join(out, 'sw.js'));
         mkdirSync(join(out, 'landing'));
-        copyFileSync(join(config.root, redirect), join(out, 'landing/index.html'));
+        copyFileSync(join(config.root, oldLandingPage), join(out, 'landing/index.html'));
         writeFileSync(join(out, 'CNAME'), 'usnee.space\n');
       },
     },
