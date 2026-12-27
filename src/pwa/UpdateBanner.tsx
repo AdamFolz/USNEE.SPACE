@@ -13,19 +13,20 @@ const LATER_SNOOZE_MS = 30 * 60 * 1000; // «Позже» — напомнить
 const DRAFT_POLL_MS = 15 * 1000; // проверка, что форма освободилась
 
 export function UpdateBanner() {
-  const [available, setAvailable] = useState(false);
-  const [hiddenUntil, setHiddenUntil] = useState(0);
+  const [available, setAvailable] = useState(() => getUpdateState().available);
+  const [hiddenUntil, setHiddenUntil] = useState(() => getUpdateState().snoozedUntil);
   const [blockedByDraft, setBlockedByDraft] = useState(false);
 
-  useEffect(
-    () =>
-      subscribeUpdate(() => {
-        const s = getUpdateState();
-        setAvailable(s.available);
-        setHiddenUntil(s.snoozedUntil);
-      }),
-    []
-  );
+  useEffect(() => {
+    const refresh = () => {
+      const s = getUpdateState();
+      setAvailable(s.available);
+      setHiddenUntil(s.snoozedUntil);
+    };
+    const unsubscribe = subscribeUpdate(refresh);
+    refresh();
+    return unsubscribe;
+  }, []);
 
   // «Позже» протухло — баннер снова виден.
   useEffect(() => {

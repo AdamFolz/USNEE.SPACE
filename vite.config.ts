@@ -41,6 +41,17 @@ const NETWORK_TIMEOUT_SECONDS = 5
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const apiOrigins = collectApiOrigins(env)
+  const isolatedP1 = mode === 'p1'
+  if (isolatedP1) {
+    const raw = (env.VITE_API_BASE_URL ?? process.env.VITE_API_BASE_URL ?? '').trim()
+    let target
+    try { target = new URL(raw) } catch { throw new Error('P1 requires an explicit HTTPS test backend') }
+    const hostname = target.hostname.toLowerCase().replace(/\.+$/, '')
+    if (target.protocol !== 'https:' || target.username || target.password || target.search || target.hash ||
+      hostname === 'ckikdzchiwrafribkpia.supabase.co' || hostname === 'usnee.space' || hostname.endsWith('.usnee.space')) {
+      throw new Error('P1 refuses production or invalid test backend')
+    }
+  }
   const apiOriginLiteral = apiOrigins.map((o) => JSON.stringify(o)).join(' || ') || 'null'
 
   return {
@@ -165,11 +176,11 @@ export default defineConfig(({ mode }) => {
           ]
         }
       }),
-      prodHardening({ apiOrigins })
+      prodHardening({ apiOrigins, isolatedP1 })
     ],
 
     build: {
-      outDir: 'dist',
+      outDir: isolatedP1 ? 'build/p1' : 'dist',
       // hidden: карты генерируются (разбор прод-стаков возможен), но в бандле
       // не линкуются и в Pages-артефакт не едут (шаг cleanup в CI).
       sourcemap: 'hidden',

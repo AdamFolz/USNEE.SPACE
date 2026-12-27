@@ -70,4 +70,35 @@ describe('History', () => {
     await userEvent.click(dialog.querySelector('button.bg-usnee-danger') as HTMLButtonElement);
     await waitFor(() => expect(mockedReverse).toHaveBeenCalledWith('new'));
   });
+
+  it('filters only recorded zones, preserves unknown records and clears the filter', async () => {
+    mockedSites.mockResolvedValue([
+      { id: 'a', zoneId: 'upper-arms', createdAt: 1, updatedAt: 1 },
+      { id: 'b', zoneId: 'forearms', createdAt: 1, updatedAt: 1 },
+      { id: 'unused', zoneId: 'hands', createdAt: 1, updatedAt: 1 }
+    ]);
+    mockedEntries.mockResolvedValue([
+      { ...base, id: 'a1', siteId: 'a', substanceName: 'Запись A1', timestamp: 100 },
+      { ...base, id: 'a2', siteId: 'a', substanceName: 'Запись A2', timestamp: 200 },
+      { ...base, id: 'b1', siteId: 'b', substanceName: 'Запись B1', timestamp: 300 },
+      { ...base, id: 'lost', siteId: 'deleted', injectionSite: 'SYNTH-LABEL', substanceName: 'Без зоны', timestamp: 400 },
+      { ...base, id: 'removed', siteId: 'a', substanceName: 'Отменённая', timestamp: 500, reversedAt: 501 }
+    ]);
+    render(<History />);
+    const user = userEvent.setup();
+    const arms = await screen.findByRole('button', { name: /плечи 2 записи/ });
+    expect(screen.queryByRole('button', { name: /кисти|Отменённая/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Открыть запись/ })).toHaveLength(4);
+    expect(screen.getByRole('button', { name: /Все записи 4/ })).toHaveAttribute('aria-pressed', 'true');
+    arms.focus(); await user.keyboard('{Enter}');
+    expect(arms).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('button', { name: /Открыть запись/ }).map(b => b.getAttribute('aria-label'))).toEqual(['Открыть запись: Запись A2', 'Открыть запись: Запись A1']);
+    const unknown = screen.getByRole('button', { name: /Без определённой зоны 1 запись/ });
+    unknown.focus(); await user.keyboard(' ');
+    expect(screen.getAllByRole('button', { name: /Открыть запись/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Открыть запись: Без зоны' })).toHaveTextContent('SYNTH-LABEL');
+    await user.click(screen.getByRole('button', { name: /Все записи 4/ }));
+    expect(screen.getAllByRole('button', { name: /Открыть запись/ })).toHaveLength(4);
+    expect(mockedUpdate).not.toHaveBeenCalled();
+  });
 });

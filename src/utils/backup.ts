@@ -7,7 +7,7 @@ import { accountKey } from '../integrations/account';
  */
 import type { OutboxOperation } from '../contracts/sync';
 import type { ConsumptionEntry, LocalAccount, AccountSnapshot } from '../types';
-import { USER_DATA_STORES, getDB, isConsumptionEntry } from './db';
+import { SNAPSHOT_STORES, USER_DATA_STORES, getDB, isConsumptionEntry } from './db';
 import { SUBSTANCES } from '../constants/substances';
 import { METHODS } from '../constants/methods';
 import { trackEvent } from '../integrations/analytics';
@@ -182,6 +182,20 @@ export function readCleanDays(): number[] {
 
 // ---------- Экспорт: все USER_DATA_STORES + accounts ----------
 
+// A runtime settings object may still hold unknown legacy keys (including plaintext PIN).
+// Never copy it wholesale; keep only portable preferences and no consent/session state.
+function portableSettings(settings: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const key of ['darkTheme', 'notifications', 'reminderEat', 'reminderWater', 'reminderBreak', 'onboardingCompleted']) {
+    if (typeof settings[key] === 'boolean') result[key] = settings[key];
+  }
+  if (settings.language === 'ru' || settings.language === 'en') result.language = settings.language;
+  if (typeof settings.dailyLimit === 'number' && Number.isFinite(settings.dailyLimit)) result.dailyLimit = settings.dailyLimit;
+  if (typeof settings.limitSubstance === 'string') result.limitSubstance = settings.limitSubstance;
+  return result;
+}
+
+
 export async function buildBackupExport(publicSettings?: Record<string, unknown>): Promise<ExportFile> {
   const database = await getDB();
   const file: ExportFile = {
@@ -207,12 +221,16 @@ export async function buildBackupExport(publicSettings?: Record<string, unknown>
     }
   }
   await snapshot.done;
-  if (publicSettings) file.settings = publicSettings;
+  if (publicSettings) file.settings = portableSettings(publicSettings);
   const cleanDays = readCleanDays();
   if (cleanDays.length) file.cleanDays = cleanDays;
+  return file;
+}
+
+/** Отмечаем запуск скачивания, а не неподтверждённое сохранение файла на диске. */
+export function markBackupExportStarted(file: ExportFile): void {
   writeBackupMeta(file.exportedAt);
   trackEvent('backup_export_created', { entries: file.entries.length });
-  return file;
 }
 
 export function serializeExport(file: ExportFile): string {
@@ -250,6 +268,32 @@ interface EntityPlan {
   duplicatesInFile: number;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+// A folder snapshot is restored as a unit. Do not install a partial copy and call it usable.
+function validFolderRecord(store: 'accounts' | 'accountSnapshots', data: Record<string, unknown>): boolean {
+  if (!Number.isFinite(data.createdAt)) return false;
+  if (store === 'accounts') return hasText(data.name) && Number.isFinite(data.updatedAt);
+  const { counts, payload } = data;
+  if (!hasText(data.accountId) || typeof data.label !== 'string' || !isRecord(counts) || !isRecord(payload)) return false;
+  return SNAPSHOT_STORES.every(name => {
+    const rows = payload[name];
+    if (!Array.isArray(rows) || counts[name] !== rows.length) return false;
+    const ids = new Set<string>();
+    for (const row of rows) {
+      if (!isRecord(row) || !hasText(row.id) || ids.has(row.id)) return false;
+      ids.add(row.id);
+    }
+    return true;
+  });
+}
+
 function planGenericStore(
   store: string,
   rows: unknown[],
@@ -265,6 +309,11 @@ function planGenericStore(
   for (const row of capped) {
     if (!row || typeof row !== 'object') { skipped++; problems.push(`${store}: строка не объект`); continue; }
     const data = row as Record<string, unknown>;
+    if ((store === 'accounts' || store === 'accountSnapshots') && !validFolderRecord(store, data)) {
+      skipped++;
+      problems.push(store === 'accounts' ? 'Пропущена повреждённая папка' : 'Пропущена неполная или повреждённая копия папки');
+      continue;
+    }
     const localWellness = store === 'water' || store === 'food';
     // Ключ сравнения должен точно совпадать с ключом сохраняемой строки.
     // Прежние полные ID из локальных файлов не обрезаем и не нормализуем.

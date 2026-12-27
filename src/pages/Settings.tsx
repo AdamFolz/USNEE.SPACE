@@ -1,13 +1,14 @@
 import { ThemeCatalog } from '../components/ThemeCatalog';
 import { DiaryRoadmap } from '../components/DiaryRoadmap';
 import { accountId, telegramLaunch } from '../integrations/account';
-import { useState, useEffect } from 'react';
+import { getAnalyticsConsent, setAnalyticsConsent, subscribeAnalyticsConsent } from '../integrations/analytics';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
 import { resetUserData, purgeWipeBackup, getWipeBackupInfo, restoreWipeBackup, getOutboxOperations, getEntryById, resumeBlockedOutboxOperation, discardBlockedOutboxOperations, getEntrySyncRecords } from '../utils/db';
 import { formatCountRu } from '../utils/pluralize';
 import { hashPin, verifyPin, encryptData, decryptData } from '../utils/crypto';
-import { buildBackupExport, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
+import { buildBackupExport, markBackupExportStarted, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
 import { SUBSTANCES } from '../constants/substances';
 import { AUTH_ERROR_CODES, getSyncTransportConfig } from '../services/outboxSync';
 import {
@@ -32,16 +33,49 @@ import { DEFAULT_EMERGENCY_NUMBER, EMERGENCY_NUMBER_REGION_NOTE_RU } from '../co
 
 export default function Settings() {
   const navigate = useNavigate();
+  const analyticsAllowed = useSyncExternalStore(subscribeAnalyticsConsent, getAnalyticsConsent);
+  const [consentSaveFailed, setConsentSaveFailed] = useState(false);
   const settings = useAppStore((s) => s.settings);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const refreshEntries = useAppStore((s) => s.refreshEntries);
   const todayCount = useAppStore((s) => s.todayCount);
 
   const [pinModal, setPinModal] = useState(false);
+  const pinDialogRef = useRef<HTMLDivElement>(null);
   const [pinStep, setPinStep] = useState<'new' | 'confirm' | 'verify'>('new');
   const [pinNew, setPinNew] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [pinError, setPinError] = useState('');
+
+  useEffect(() => {
+    const modal = pinDialogRef.current;
+    if (!pinModal || !modal) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const buttons = () => Array.from(modal.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
+    (buttons()[0] ?? modal).focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setPinModal(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = buttons();
+      const first = items[0] ?? modal;
+      const last = items[items.length - 1] ?? modal;
+      const active = document.activeElement;
+      if (!modal.contains(active) || (event.shiftKey ? active === first : active === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [pinModal]);
   const [deleteError, setDeleteError] = useState('');
   const [wipeBackupAt, setWipeBackupAt] = useState<number | null>(null);
 
@@ -237,12 +271,17 @@ export default function Settings() {
   const handleExport = async () => {
     setExporting(true);
     try {
+      const password = window.prompt('Введи пароль для шифрования. Пустое поле + OK скачает открытый JSON без защиты. Отмена ничего не скачивает.');
+      if (password === null) return;
+      if (password !== '' && !password.trim()) {
+        window.alert('Пароль состоит только из пробелов. Экспорт прерван.');
+        return;
+      }
       const file = await buildBackupExport({
         ...settings,
         pinHash: undefined,
         dataExportPassword: undefined
       });
-      const password = window.prompt('Введи пароль для шифрования (или оставь пустым для простого JSON):');
       let content = JSON.stringify(file, null, 2);
       if (password && password.trim()) {
         try {
@@ -260,10 +299,16 @@ export default function Settings() {
       const a = document.createElement('a');
       a.href = url;
       a.download = `usnee-export-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);   // Safari/ iOS: элемент обязан быть в DOM на момент клика
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000); // отзыв после завершения скачивания
+      try {
+        document.body.appendChild(a);   // Safari/ iOS: элемент обязан быть в DOM на момент клика
+        a.click();
+        markBackupExportStarted(file);
+      } finally {
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10_000); // отзыв после запуска скачивания
+      }
+    } catch {
+      window.alert('Не удалось завершить подготовку или запуск экспорта. Проверь папку загрузок и повтори при необходимости.');
     } finally {
       setExporting(false);
     }
@@ -307,7 +352,7 @@ export default function Settings() {
             <p className="mt-3 text-body-sm text-usnee-text2">
               При первом входе синхронизация аккаунта включится автоматически. Локальные записи останутся на устройстве. Для переноса экспортируй их здесь и импортируй после входа.
             </p>
-            {!telegramLaunch() && (
+            {!telegramLaunch() && import.meta.env.MODE !== 'p1' && (
               <a className="mt-3 flex min-h-11 items-center justify-center rounded-lg bg-usnee-surface2 font-semibold text-usnee-text"
                 href="https://t.me/usnee_bot" target="_blank" rel="noopener noreferrer">Открыть бота в Telegram</a>
             )}
@@ -531,20 +576,24 @@ export default function Settings() {
           <Lock className="h-4 w-4" /> Приватность
         </h2>
         <div className="space-y-3 rounded-lg bg-usnee-surface p-4">
+          {import.meta.env.MODE === 'p1' ? <p className="text-xs text-usnee-text2">P1 TEST: аналитика отключена для этой сборки. Только тестовые записи.</p> : (
           <div className="border-b border-usnee-surface2 pb-3">
             <label className="flex items-center justify-between gap-3">
               <span className="text-body-sm font-medium text-usnee-text">Разрешить обезличенную аналитику</span>
               <input
                 type="checkbox"
                 className="h-5 w-5 accent-usnee-brand"
-                checked={settings.analyticsConsent === true}
-                onChange={(event) => updateSettings({ analyticsConsent: event.target.checked })}
+                checked={analyticsAllowed}
+                onChange={(event) => setConsentSaveFailed(!setAnalyticsConsent(event.target.checked))}
               />
             </label>
+            {consentSaveFailed && <p role="alert" className="mt-2 text-caption">Не удалось сохранить выбор. В этой вкладке аналитика выключена. Проверь доступ к хранилищу браузера.</p>}
             <p className="mt-2 text-caption text-usnee-text2">
-              Только события использования без текста записей, вещества, дозы и Telegram-идентификатора. Согласие можно отозвать здесь.
+              Только события использования без текста записей, вещества, дозы и Telegram-идентификатора. Отзыв останавливает новые отправки и прерывает незавершённые попытки на устройстве. Приложение не повторяет отправки, но браузер или сеть могут повторить исходный запрос. Уже принятые сервером события не удаляются автоматически.
             </p>
           </div>
+          )}
+          <p className="text-xs text-usnee-text2">Очистка касается данных на этом устройстве. По умолчанию сохраняется локальная копия для отката; её можно стереть отдельно. Серверные данные этой кнопкой не удаляются.</p>
           <button
             data-testid="wipe-delete-btn"
             onClick={handleDeleteData}
@@ -603,7 +652,7 @@ export default function Settings() {
             {exporting ? 'Экспорт...' : 'Экспорт данных'}
           </button>
           <p className="text-xs text-usnee-text2">
-            JSON со всеми записями. Можно защитить паролем — просто введи его в промпт.
+            Файл содержит записи текущего хранилища и сохранённые в нём локальные копии (папки). Пароль защищает файл; открытый JSON сможет прочитать любой, кто получит его.
           </p>
         </div>
       </section>
@@ -744,17 +793,17 @@ export default function Settings() {
 
       {/* PIN Modal */}
       {pinModal && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-usnee-bg px-8">
+        <div ref={pinDialogRef} role="dialog" aria-modal="true" aria-labelledby="pin-setup-title" aria-describedby="pin-setup-description" tabIndex={-1} className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-usnee-bg px-8">
           <button
             onClick={() => setPinModal(false)}
             className="absolute right-4 top-4 text-sm text-usnee-text2"
           >
             Отмена
           </button>
-          <h2 className="mb-2 text-xl font-bold text-usnee-text">
+          <h2 id="pin-setup-title" className="mb-2 text-xl font-bold text-usnee-text">
             {pinStep === 'new' ? (settings.pinHash ? 'Новый PIN' : 'Установить PIN') : pinStep === 'confirm' ? 'Повтори PIN' : 'Выключить PIN'}
           </h2>
-          <p className="mb-6 text-sm text-usnee-text2">
+          <p id="pin-setup-description" className="mb-6 text-sm text-usnee-text2">
             {pinStep === 'new' ? 'Введи 4 цифры' : pinStep === 'confirm' ? 'Ещё раз для проверки' : 'Введи текущий PIN'}
           </p>
           <div className="mb-8 flex gap-3">

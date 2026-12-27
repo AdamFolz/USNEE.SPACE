@@ -13,7 +13,7 @@ import { xpForAchievement, getAchievementTier } from '../domain/gamification';
 import { generateId, startOfDay, startOfWeek } from '../utils/date';
 import { filterHistoricalEntriesByPeriod } from '../domain/stats';
 import { summarizeRecordedWater } from '../domain/waterHistory';
-import { MoodEntry, ConsumptionEntry, SleepEntry, WaterEntry } from '../types';
+import { MoodEntry, ConsumptionEntry, SleepEntry, WaterEntry, FoodEntry } from '../types';
 import {
   Moon, Sun, Star, Utensils, Droplets, Timer, Calendar, Award,
   TrendingUp, Check, X, Plus, Minus, Activity, Settings, Zap
@@ -39,9 +39,9 @@ export default function Profile() {
   const [moods, setMoods] = useState<MoodEntry[]>([]);
   const [sleepList, setSleepList] = useState<SleepEntry[]>([]);
   const [waterList, setWaterList] = useState<WaterEntry[]>([]);
-  const [foodList, setFoodList] = useState<{ description?: string; timestamp: number }[]>([]);
+  const [foodList, setFoodList] = useState<FoodEntry[]>([]);
   const [activeSleep, setActiveSleep] = useState<SleepEntry | null>(null);
-  const [moodIntensity, setMoodIntensity] = useState(3);
+  const [moodIntensity, setMoodIntensity] = useState<number | null>(null);
   const [foodText, setFoodText] = useState('');
   const [timerHours, setTimerHours] = useState(2);
   const [timerMinutes, setTimerMinutes] = useState(0);
@@ -52,7 +52,6 @@ export default function Profile() {
   const [activeAccount, setActiveAccount] = useState<{ id: string; name: string } | null>(null);
   const activeAccountId = useAppStore((state) => state.settings.activeAccountId);
   const emergencyContact = useAppStore((state) => state.settings.emergencyContact);
-  const [sleepStats, setSleepStats] = useState<{ avg: number; count: number }>({ avg: 0, count: 0 });
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Load all data
@@ -70,14 +69,6 @@ export default function Profile() {
       // Check for active sleep
       const active = s.find((x) => !x.endTime);
       if (active) setActiveSleep(active);
-
-      // Sleep stats (last 7 days)
-      const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      const weekSleep = s.filter((x) => (x.endTime || x.startTime) > weekAgo && x.duration);
-      const avg = weekSleep.length > 0
-        ? weekSleep.reduce((sum, x) => sum + (x.duration || 0), 0) / weekSleep.length / 60 / 1000
-        : 0;
-      setSleepStats({ avg: Math.round(avg * 10) / 10, count: weekSleep.length });
 
       setUnlockedAchievements(
         evaluateUnlockedAchievements({
@@ -137,14 +128,28 @@ export default function Profile() {
     };
   }, [timers, activeTimerId]);
 
+  const nowForSleep = Date.now();
+  const completedSleep = sleepList.filter((s) =>
+    Number.isFinite(s.startTime) && typeof s.endTime === 'number' && Number.isFinite(s.endTime) &&
+    s.endTime >= s.startTime && s.endTime <= nowForSleep &&
+    typeof s.duration === 'number' && Number.isFinite(s.duration) && s.duration >= 0
+  );
+  const weekSleep = completedSleep.filter((s) => s.endTime! > nowForSleep - 7 * 86400000);
+  const sleepStats = {
+    count: weekSleep.length,
+    avg: weekSleep.length ? Math.round(weekSleep.reduce((sum, s) => sum + s.duration!, 0) / weekSleep.length / 3600000 * 10) / 10 : 0
+  };
+
   const todayWater = useMemo(() => {
     const now = Date.now();
     return summarizeRecordedWater(waterList, startOfDay(now), now);
   }, [waterList]);
 
   const todayFood = useMemo(() => {
-    const start = startOfDay(Date.now());
-    return foodList.filter((f) => f.timestamp >= start).length;
+    const now = Date.now();
+    const start = startOfDay(now);
+    const marks = foodList.filter((f) => Number.isFinite(f.timestamp) && f.timestamp >= start && f.timestamp <= now);
+    return { marks: marks.length, count: marks.filter((f) => f.ate === true).length };
   }, [foodList]);
 
   const weeklyHistory = useMemo(() => {
@@ -199,6 +204,7 @@ export default function Profile() {
   };
 
   const handleMood = async (mood: MoodEntry['mood']) => {
+    if (moodIntensity === null) return;
     const entry: MoodEntry = {
       id: generateId(),
       timestamp: Date.now(),
@@ -207,6 +213,7 @@ export default function Profile() {
     };
     await addMood(entry);
     setMoods((prev) => [...prev, entry]);
+    setMoodIntensity(null);
   };
 
   const handleFood = async () => {
@@ -382,14 +389,13 @@ export default function Profile() {
               </button>
               <div className="flex items-center justify-between text-xs text-usnee-text2">
                 <span>За неделю: {formatCountRu(sleepStats.count, SLEEP_FORMS)}</span>
-                <span>Среднее: {sleepStats.avg > 0 ? `${sleepStats.avg}ч` : '—'}</span>
+                <span>Среднее: {sleepStats.count > 0 ? `${sleepStats.avg}ч` : '—'}</span>
               </div>
-              {sleepList.length > 0 && (
+              {completedSleep.length > 0 && (
                 <div className="space-y-1">
-                  {sleepList
-                    .filter((s) => s.duration)
-                    .slice(-3)
-                    .reverse()
+                  {completedSleep
+                    .sort((a, b) => b.startTime - a.startTime)
+                    .slice(0, 3)
                     .map((s) => (
                       <div key={s.id} className="flex justify-between text-xs text-usnee-text2">
                         <span>{new Date(s.startTime).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</span>
@@ -409,6 +415,7 @@ export default function Profile() {
           <Activity className="h-4 w-4" /> Дневник настроения
         </h2>
         <div className="rounded-lg bg-usnee-surface p-4 space-y-4">
+          <p className="text-xs text-usnee-text2">Выбери силу состояния от 1 до 5, затем настроение. Можно ничего не отмечать.</p>
           <div className="flex justify-center gap-1">
             {[1, 2, 3, 4, 5].map((i) => (
               <button
@@ -417,7 +424,7 @@ export default function Profile() {
                 onClick={() => setMoodIntensity(i)}
                 aria-label={`Сила состояния ${i} из 5`}
                 aria-pressed={i === moodIntensity}
-                className={`big-tap p-1 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${i <= moodIntensity ? 'text-usnee-warning' : 'text-usnee-border'}`}
+                className={`big-tap p-1 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${i <= (moodIntensity ?? 0) ? 'text-usnee-warning' : 'text-usnee-border'}`}
               >
                 <Star className="h-6 w-6 fill-current" aria-hidden="true" />
               </button>
@@ -428,7 +435,8 @@ export default function Profile() {
               <button
                 key={key}
                 onClick={() => handleMood(key as MoodEntry['mood'])}
-                className={`big-tap rounded-lg py-2 text-xs font-medium text-usnee-text transition-all active:scale-95 ${moodColors[key]}`}
+                disabled={moodIntensity === null}
+                className={`big-tap rounded-lg py-2 text-xs font-medium text-usnee-text transition-all active:scale-95 disabled:opacity-50 ${moodColors[key]}`}
               >
                 {label}
               </button>
@@ -464,6 +472,7 @@ export default function Profile() {
               <input
                 type="text"
                 value={foodText}
+                data-usnee-unsaved={foodText.length > 0}
                 onChange={(e) => setFoodText(e.target.value)}
                 placeholder="Что поел?"
                 className="big-tap flex-1 rounded-lg bg-usnee-surface2 px-3 py-2 text-sm text-usnee-text outline-none placeholder:text-usnee-text2"
@@ -475,14 +484,12 @@ export default function Profile() {
                 <Plus className="h-4 w-4" /> Я поел
               </button>
             </div>
-            {foodList.length > 0 && (
-              <p className="text-xs text-usnee-text2">Сегодня: {todayFood} приёмов</p>
-            )}
+            <p className="text-xs text-usnee-text2">Сегодня: {todayFood.marks ? formatCountRu(todayFood.count, ['приём', 'приёма', 'приёмов']) : 'нет отметок о питании'}</p>
           </div>
           <div className="flex items-center justify-between rounded-lg bg-usnee-surface2 p-3">
             <div>
               <p className="text-sm font-medium text-usnee-text">Вода</p>
-              <p className="text-xs text-usnee-text2">Сегодня: {todayWater.knownCount || todayWater.unresolvedCount === 0 ? `${todayWater.totalMl} мл` : 'нет значения в мл'}</p>
+              <p className="text-xs text-usnee-text2">Сегодня: {todayWater.knownCount ? `${todayWater.totalMl} мл` : todayWater.unresolvedCount ? 'нет значения в мл' : 'нет отметок о воде'}</p>
               {todayWater.unresolvedCount > 0 && <p className="text-xs text-usnee-text2">Неучтённые количества воды: {formatCountRu(todayWater.unresolvedCount, RECORD_FORMS)}</p>}
             </div>
             <button

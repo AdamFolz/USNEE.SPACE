@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { EntrySyncRecord } from '../contracts';
-import type { Batch, ConsumptionEntry } from '../types';
+import type { Batch, ConsumptionEntry, SiteZoneId } from '../types';
+import { RecordedZoneMap, entryHistoryZone, type HistoryZone } from '../components/record/RecordedZoneMap';
 import { getBatches, getEntries, getEntrySyncRecords, getInjectionSites, updateEntryDetailsTransaction } from '../utils/db';
 import { formatDateTime } from '../utils/date';
 import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
@@ -28,6 +29,8 @@ export function History() {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<ConsumptionEntry | null>(null);
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
+  const [siteZones, setSiteZones] = useState<Record<string, SiteZoneId>>({});
+  const [zoneFilter, setZoneFilter] = useState<HistoryZone | null>(null);
   const [editing, setEditing] = useState<ConsumptionEntry | null>(null);
   const [deleteEntry, setDeleteEntry] = useState<ConsumptionEntry | null>(null);
   const [editTime, setEditTime] = useState('');
@@ -41,11 +44,14 @@ export function History() {
     try {
       const [records, sync, batchList, siteList] = await Promise.all([getEntries(), getEntrySyncRecords(), getBatches(), getInjectionSites()]);
       const sorted = [...records].sort((a, b) => b.timestamp - a.timestamp);
-      setEntries(sorted);
+      setEntries(sorted.filter(entry => !entry.reversedAt));
       setBatches(batchList);
       setSyncById(Object.fromEntries(sync.map((item) => [item.entityId, item])));
       // Справочник точек читаем один раз: подпись нужна и в строке списка, и в карточке.
       setSiteNames(Object.fromEntries(siteList.map((site) => [site.id, site.label || siteZoneLabel(site.zoneId)])));
+      const zones = Object.fromEntries(siteList.map(site => [site.id, site.zoneId]));
+      setSiteZones(zones);
+      setZoneFilter(previous => previous && sorted.some(entry => !entry.reversedAt && entryHistoryZone(entry, zones) === previous) ? previous : null);
       return sorted;
     } catch {
       setError('Не удалось прочитать локальную историю');
@@ -106,6 +112,10 @@ export function History() {
     }
   };
 
+  const visibleEntries = useMemo(() => {
+    const matching = zoneFilter ? entries.filter(entry => entryHistoryZone(entry, siteZones) === zoneFilter) : entries;
+    return matching.length ? matching : entries;
+  }, [entries, siteZones, zoneFilter]);
   const content = useMemo(() => {
     if (loading) {
       return <div role="status" className="h-40 animate-pulse rounded-card bg-usnee-surface motion-reduce:animate-none" />;
@@ -126,7 +136,7 @@ export function History() {
     }
     return (
       <div className="space-y-3">
-        {entries.map((entry) => {
+        {visibleEntries.map((entry) => {
           const recordedSite = recordedSiteName(entry, siteNames);
           const sync = syncById[entry.id];
           const diverged = Boolean(sync?.divergedAt);
@@ -213,7 +223,7 @@ export function History() {
         })}
       </div>
     );
-  }, [entries, loading, syncById, siteNames]);
+  }, [entries, visibleEntries, loading, syncById, siteNames]);
 
   const eyebrow = loading ? 'Загрузка…' : formatCountRu(entries.length, RECORD_FORMS);
 
@@ -226,6 +236,7 @@ export function History() {
         </InlineNotice>
       )}
       {entries.length > 0 && <HistoryDashboard entries={entries} batches={batches} />}
+      {!loading && !error && <RecordedZoneMap entries={entries} siteZones={siteZones} selected={zoneFilter} onSelect={setZoneFilter} />}
       {content}
       <BottomSheet open={Boolean(selected)} onClose={() => setSelected(null)} title="Запись">
         {selected && (

@@ -56,6 +56,19 @@ describe('Progress summary', () => {
     expect(within(summary).getByText('Мефедрон')).toBeInTheDocument();
   });
 
+  it('distinguishes a read failure from an empty diary and keeps available neutral observations', async () => {
+    mockedEntries.mockRejectedValueOnce(new Error('fixture-read-failure'));
+    mockedWater.mockResolvedValue([{ id: 'fixture-water', timestamp: Date.now(), amount: 2, unit: 'мл' }]);
+    renderProgress();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось прочитать');
+    expect(screen.getByText('Вода: 2 мл')).toBeInTheDocument();
+    expect(screen.queryByText('Недостаточно данных. Добавь первую запись.')).not.toBeInTheDocument();
+    mockedEntries.mockResolvedValueOnce([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+    expect(await screen.findByText('Недостаточно данных. Добавь первую запись.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('renders neutral empty state', async () => {
     mockedEntries.mockResolvedValue([]);
     renderProgress();

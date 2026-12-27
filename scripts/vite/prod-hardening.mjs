@@ -47,7 +47,7 @@ function inlineScriptHashes(html) {
 }
 
 export default function prodHardening(options = {}) {
-  const { apiOrigins = [], chartsChunkHint = /\/charts-[A-Za-z0-9_-]{6,}\.js/ } = options;
+  const { apiOrigins = [], isolatedP1 = false, chartsChunkHint = /\/charts-[A-Za-z0-9_-]{6,}\.js/ } = options;
   let resolved = null;
 
   const fillCsp = (html) => {
@@ -56,6 +56,10 @@ export default function prodHardening(options = {}) {
     const out = html.replace(metaRe, (tag) => {
       let next = tag.replace(SCRIPT_HASH_TOKEN, hashes.map((h) => `'${h}'`).join(' '));
       next = next.replace(API_ORIGIN_TOKEN, apiOrigins.filter(Boolean).join(' '));
+      if (isolatedP1) {
+        next = next.replace(/connect-src[^;]*;/, `connect-src 'self' ${apiOrigins.join(' ')};`);
+        if (/https:\/\/eu\.i\.posthog\.com|https:\/\/\*\.supabase\.co/.test(next)) throw new Error('P1 CSP is not isolated');
+      }
       // sanity: токены внутри meta обязаны быть израсходованы
       if (next.includes('__SCRIPT_HASHES__') || next.includes('__API_ORIGINS__')) {
         throw new Error('[prod-hardening] CSP-токены не найдены в meta dist/index.html — правка index.html vs плагин рассинхронизированы');
@@ -101,6 +105,7 @@ export default function prodHardening(options = {}) {
         );
         // 2) хеши инлайнов + API-origins в CSP
         html = fillCsp(html);
+        if (isolatedP1) html = html.replace('<title>USNEE</title>', '<title>USNEE · P1 TEST</title>');
         writeFileSync(htmlPath, html, 'utf8');
       }
       // 3) proto из прода

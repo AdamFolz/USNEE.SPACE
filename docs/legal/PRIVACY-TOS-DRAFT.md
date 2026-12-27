@@ -28,9 +28,9 @@ USNEE («Приложение») — приватный дневник само�
 
 Фактический allowlist (analytics.ts): app_open[source], screen_view[name], record_created[], record_repeated[], record_undone[], stats_viewed[], safety_opened[], app_error[class].
 
-Настройки: autocapture=false, disable_session_recording=true, ip=false, property_denylist [$ip,$host,$browser,$os,$device_type,$current_url,$pathname], anonymous distinct_id (без user id/initData).
+Кандидат direct capture: явно разрешённый список событий, случайный distinct_id на сессию, UUID и время аналитического события, $process_person_profile=false и $geoip_disable=true. Нет SDK-автосбора, профилей, записи сессий и очереди повторов. Приложение не добавляет IP в событие; при HTTP-соединении сервис видит сетевой IP. Геообогащение отключено флагом; настройки хранения сетевых метаданных требуют отдельной проверки. Клиент прерывает незавершённые запросы при отзыве согласия, но браузер/сеть способны повторить исходный запрос, а ранее принятые события не удаляются автоматически.
 
-**Никогда не отправляются**: названия веществ, способы, дозы, заметки, timestamps записей, initData, user id, любые PII. Ключ phc_ — публичный write-only, намеренно в коде.
+В полезную нагрузку аналитики не добавляются содержимое записей, timestamps записей, initData и идентификатор Telegram-пользователя. Ключ phc_ — публичный write-only, намеренно в коде.
 
 ### 2.4 Синхронизация (Supabase Frankfurt, включается по явному согласию)
 

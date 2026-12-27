@@ -651,7 +651,7 @@ export async function importEntriesLocalOnly(entries: unknown[]): Promise<number
 }
 
 
-const SNAPSHOT_STORES = ['entries', 'batches', 'sleep', 'mood', 'food', 'water'] as const;
+export const SNAPSHOT_STORES = ['entries', 'batches', 'sleep', 'mood', 'food', 'water'] as const;
 
 /** Лимит снапшотов на аккаунт (FIFO: старшие удаляются). */
 export const SNAPSHOTS_PER_ACCOUNT_LIMIT = 5;

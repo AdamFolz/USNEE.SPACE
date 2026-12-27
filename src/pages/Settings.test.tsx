@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encryptData } from '../utils/crypto';
+import { buildBackupExport, markBackupExportStarted } from '../utils/backup';
 import Settings from './Settings';
 
 const { getEntries, createObjectURL } = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ vi.mock('../utils/backup', () => ({
     accounts: [],
     accountSnapshots: []
   })),
+  markBackupExportStarted: vi.fn(),
   parseBackupImport: vi.fn((parsed: unknown) => parsed),
   runBackupImport: vi.fn(async () => ({ accepted: 1, applied: 1, skipped: 0, duplicates: 0, perStore: {}, problems: [] })),
   formatImportReport: vi.fn(() => 'Отчёт импорта')
@@ -73,6 +75,7 @@ describe('Settings export (SEC: never silently downgrade to plaintext)', () => {
     vi.mocked(encryptData).mockReset();
     spies = makeSpies();
     createObjectURL.mockClear();
+    vi.mocked(markBackupExportStarted).mockClear();
     // jsdom's URL has no createObjectURL — stub it for the download pipeline.
     (URL as unknown as { createObjectURL: unknown }).createObjectURL = createObjectURL;
     (URL as unknown as { revokeObjectURL: unknown }).revokeObjectURL = vi.fn();
@@ -106,6 +109,16 @@ describe('Settings export (SEC: never silently downgrade to plaintext)', () => {
     expect(message).toMatch(/прерван/i);
     // nothing must have been handed to the download pipeline
     expect(createObjectURL).not.toHaveBeenCalled();
+    expect(markBackupExportStarted).not.toHaveBeenCalled();
+  });
+
+  it('reports a backup read failure without preparing any download', async () => {
+    vi.mocked(buildBackupExport).mockRejectedValueOnce(new Error('fixture-read-failure'));
+    await clickExport();
+    await waitFor(() => expect(spies.alert).toHaveBeenCalledWith(expect.stringContaining('Не удалось завершить')));
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(markBackupExportStarted).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Экспорт данных/ })).toBeEnabled();
   });
 
   it('downloads an encrypted envelope when encryption succeeds', async () => {
@@ -115,8 +128,28 @@ describe('Settings export (SEC: never silently downgrade to plaintext)', () => {
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
 
     expect(spies.alert).not.toHaveBeenCalled();
+    expect(markBackupExportStarted).toHaveBeenCalledTimes(1);
     const blob = createObjectURL.mock.calls[0][0] as Blob;
     expect(await blobText(blob)).toBe('{"format":"usnee-export-aes"}');
+  });
+
+  it('cancels the export when the password prompt is dismissed', async () => {
+    spies.prompt.mockReturnValue(null);
+
+    await clickExport();
+    await waitFor(() => expect(spies.prompt).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: /Экспорт данных/ })).toBeEnabled());
+    expect(encryptData).not.toHaveBeenCalled();
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('does not silently export plaintext when a nonempty password consists of spaces', async () => {
+    spies.prompt.mockReturnValue('   ');
+
+    await clickExport();
+    await waitFor(() => expect(spies.alert).toHaveBeenCalled());
+    expect(encryptData).not.toHaveBeenCalled();
+    expect(createObjectURL).not.toHaveBeenCalled();
   });
 
   it('plaintext export only happens when the password field was left empty on purpose', async () => {
@@ -137,4 +170,24 @@ it('shows Telegram entry before themes and keeps local copies separate', () => {
   expect(screen.getByRole('link', { name: 'Открыть бота в Telegram' })).toHaveAttribute('href', 'https://t.me/usnee_bot');
   expect(screen.getByRole('button', { name: 'Открыть локальные копии' })).toBeVisible();
   expect(screen.queryByLabelText('Отправлять записи и получать недостающие')).toBeNull();
+  expect(screen.getByText(/Серверные данные этой кнопкой не удаляются/)).toBeVisible();
+  expect(screen.getByText(/прерывает незавершённые попытки на устройстве/)).toBeVisible();
+});
+
+
+it('keeps focus inside PIN setup and returns it after Escape', async () => {
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>);
+  const toggle = screen.getByRole('checkbox', { name: 'PIN-код' });
+  await user.click(toggle);
+  const dialog = screen.getByRole('dialog', { name: 'Установить PIN' });
+  expect(dialog).toHaveAttribute('aria-modal', 'true');
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  for (let i = 0; i < 15; i++) {
+    await user.tab();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  }
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: 'Установить PIN' })).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
 });

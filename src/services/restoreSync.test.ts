@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerEntryRecord } from '../contracts/sync';
 import type { ConsumptionEntry } from '../types';
 import { restoreFromServer, type ServerBatchRecord, type ServerMovementRecord } from './restoreSync';
+import { prepareFirstSync } from './firstSync';
 import { closeDB, deleteEntry, getDB, getEntries, getEntryById, getEntrySync, getOutboxOperations } from '../utils/db';
 
 const config = { apiBaseUrl: 'http://sync.test', initData: 'init' };
@@ -168,6 +169,53 @@ describe('restoreFromServer — мерж-дополнение (ADR 0004)', () =>
       'http://sync.test/api/sync/entries?offset=0&limit=2',
       'http://sync.test/api/sync/entries?offset=2&limit=2'
     ]);
+  });
+
+  it('rolls back first-sync metadata if consent is revoked during an outbox write', async () => {
+    await (await getDB()).put('entries', { id: 'abort-fixture', substanceId: 'fixture', methodId: 'fixture', timestamp: 1, dose: 1, doseUnit: 'fixture', methodDetails: {}, alone: false, createdAt: 1, updatedAt: 1 });
+    stubFetch({ entries: [] });
+    const controller = new AbortController();
+    const original = IDBObjectStore.prototype.add;
+    let attempted = false;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function(this: IDBObjectStore, ...args: Parameters<IDBObjectStore['add']>) {
+      const request = original.apply(this, args);
+      if (this.name === 'outbox') { attempted = true; controller.abort(); }
+      return request;
+    });
+    let outcome = 'resolved';
+    try { await prepareFirstSync(config, controller.signal); }
+    catch (error) { outcome = (error as Error).name; }
+    finally { spy.mockRestore(); }
+    expect(attempted).toBe(true);
+    expect(controller.signal.aborted).toBe(true);
+    expect(await getOutboxOperations()).toEqual([]);
+    expect(outcome).toBe('AbortError');
+    expect(await getEntrySync('abort-fixture')).toBeUndefined();
+    expect(await getEntryById('abort-fixture')).toBeDefined();
+  });
+
+  it('crosses the real default 500-row boundary without re-queuing the last existing fixture', async () => {
+    const rows = Array.from({ length: 501 }, (_, i) => {
+      const id = `fixture-${i}`;
+      return serverRecord(id, { payload: { entryId: id, substanceId: 'fixture', methodId: 'fixture', amount: { value: 1, unit: 'fixture' }, occurredAt: '2026-11-30T10:00:00Z' } });
+    });
+    await (await getDB()).put('entries', { id: 'fixture-500', substanceId: 'fixture', methodId: 'fixture', timestamp: 1, dose: 1, doseUnit: 'fixture', methodDetails: {}, alone: false, createdAt: 1, updatedAt: 1, notes: 'local-fixture' });
+    const fetchMock = vi.fn(async (url: string) => {
+      const request = new URL(url);
+      const offset = Number(request.searchParams.get('offset'));
+      const limit = Number(request.searchParams.get('limit'));
+      return { ok: true, json: async () => request.pathname.endsWith('/entries')
+        ? { entries: rows.slice(offset, offset + limit) } : { batches: [], batchMovements: [] } };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await prepareFirstSync(config, new AbortController().signal);
+    expect(await getOutboxOperations()).toEqual([]);
+    expect(await restoreFromServer({ config })).toMatchObject({ status: 'ok', restored: 500, skipped: 1 });
+    expect(await restoreFromServer({ config })).toMatchObject({ status: 'ok', restored: 0, skipped: 501 });
+    expect(await getEntries()).toHaveLength(501);
+    expect((await getEntryById('fixture-500'))?.notes).toBe('local-fixture');
+    expect(await getOutboxOperations()).toEqual([]);
+    expect(urlsFor(fetchMock, '/api/sync/entries').map((url) => new URL(url).searchParams.get('offset'))).toEqual(['0', '500', '0', '500', '0', '500']);
   });
 
   it('сбой посередине транзакции — откат целиком, база пустая', async () => {
