@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { SiteHistoryMap } from '../components/record/SiteHistoryMap';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { InjectionRoute, SiteZoneId } from '../types';
@@ -15,19 +14,10 @@ import {
   siteZoneLabel,
   type SiteBoard,
   type SiteCard,
-  type SiteHistory,
-  type SiteState
+  type SiteHistory
 } from '../domain/injectionSites';
 import { formatDateTime } from '../utils/date';
-import { BottomSheet, Button, InlineNotice, StatusBadge, Surface, TopBar } from '../components/ui';
-
-// Подписи состояний: механический факт интервала, не вердикт (docs/ui-terms.md, запреты 1-2).
-const STATE_TEXT: Record<SiteState, { label: string; tone: 'offline' | 'warning' | 'pending' | 'synced' }> = {
-  'never-used': { label: 'не отмечалась', tone: 'offline' },
-  'just-used': { label: 'была недавно', tone: 'warning' },
-  resting: { label: 'отдыхает', tone: 'pending' },
-  'long-resting': { label: 'давно не была', tone: 'synced' }
-};
+import { BottomSheet, Button, InlineNotice, Surface, TopBar } from '../components/ui';
 
 export default function InjectionMap() {
   const navigate = useNavigate();
@@ -145,9 +135,13 @@ export default function InjectionMap() {
             onClick={() => { setRoute('legacy'); setZone(archived[0].zone.id); }}>Старые зоны</Button>
         )}
       </div>
-      {board && <SiteHistoryMap selected={zone} onSelect={setZone}
-        zones={board.zones.filter(group => visibleZones.some(item => item.id === group.zone.id))
-          .map(group => ({ ...group, sites: group.sites.filter(({ site }) => route === 'legacy' || !site.route || site.route === route) }))} />}
+      <Button variant="secondary" className="w-full" onClick={() => navigate('/history')}>История по зонам · Журнал</Button>
+      <label className="block text-body-sm text-usnee-text2">
+        Справочник точек
+        <select value={zone} onChange={(event) => setZone(event.target.value as SiteZoneId)} className="mt-1 min-h-11 w-full rounded-lg border border-usnee-border bg-usnee-surface2 p-2 text-usnee-text">
+          {visibleZones.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
 
       {zoneBoard && (
         <p className="text-caption text-usnee-text3">
@@ -167,7 +161,6 @@ export default function InjectionMap() {
       ) : (
         <div className="space-y-2">
           {cards.map((card, index) => {
-            const state = STATE_TEXT[card.usage.state];
             return (
               <Surface
                 key={card.site.id}
@@ -232,7 +225,6 @@ export default function InjectionMap() {
                       ? `последний раз: ${formatDateTime(card.usage.lastUsedAt)} · ${card.usage.uses} записей`
                       : 'ещё не отмечалась в записях'}
                   </p>
-                  <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
                 </div>
               </Surface>
             );
@@ -257,9 +249,6 @@ export default function InjectionMap() {
         </Surface>
       )}
 
-      <p className="text-center text-caption text-usnee-text3">
-        Состояния считаются по времени с прошлой записи: это арифметика, а не медицинская рекомендация.
-      </p>
 
       <BottomSheet
         open={Boolean(historyCard)}

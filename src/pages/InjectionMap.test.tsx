@@ -76,7 +76,8 @@ describe('InjectionMap', () => {
   it('shows sites of the zone with derived state and usage', async () => {
     renderPage();
     expect(await screen.findByText('левое предплечье')).toBeInTheDocument();
-    expect(screen.getByText('была недавно')).toBeInTheDocument();
+    expect(screen.queryByText('была недавно')).not.toBeInTheDocument();
+    expect(screen.queryByText('отдыхает')).not.toBeInTheDocument();
     expect(screen.getByText(/· 1 записей/)).toBeInTheDocument();
     // Сводка зоны: сколько записей и какая точка последняя.
     expect(screen.getByText(/1 записей в зоне · последняя: левое предплечье/)).toBeInTheDocument();
