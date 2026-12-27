@@ -151,7 +151,8 @@ export default defineConfig(({ mode, isPreview }) => {
               // Пресеченная статика того же происхождения (шрифты/картинки/джс,
               // не попавшие в precache-glob): CacheFirst с потолком хранения.
               urlPattern: ({ url, sameOrigin }) =>
-                sameOrigin && /\.(?:png|jpe?g|webp|svg|woff2?|css|js)$/.test(url.pathname),
+                sameOrigin && url.pathname.startsWith(new URL(self.registration.scope).pathname) &&
+                /\.(?:png|jpe?g|webp|svg|woff2?|css|js)$/.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'usnee-app-static-60d',
@@ -166,7 +167,7 @@ export default defineConfig(({ mode, isPreview }) => {
               // Прочие same-origin GET (страницы политик и т.п.): NetworkFirst на
               // 30 минут с таймаутом сети. Cross-origin не кэшируем вообще —
               // прежний catch-all /^https:/ ловил любой хост в offline-стор.
-              urlPattern: ({ url, sameOrigin }) => sameOrigin,
+              urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith(new URL(self.registration.scope).pathname),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'usnee-app-network-30m',

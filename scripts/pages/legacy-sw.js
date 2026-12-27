@@ -2,7 +2,13 @@
 // Let the open diary finish its draft. No automatic skipWaiting, claim, reload,
 // cache deletion or DB writes. Old versions already prompt before SKIP_WAITING.
 self.addEventListener('message', (event) => {
-  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
+  if (event.data?.type !== 'SKIP_WAITING') return;
+  event.waitUntil((async () => {
+    // The old workbox-window can reload *every* controlled diary on takeover.
+    // One tab cannot consent for another tab with an unsaved form.
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.every(client => client.id === event.source?.id)) await self.skipWaiting();
+  })());
 });
 
 const scope = self.registration.scope;

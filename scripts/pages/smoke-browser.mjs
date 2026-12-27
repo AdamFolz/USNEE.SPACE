@@ -48,6 +48,11 @@ try {
       window.routeSentinel = 'same document';
       const other = await caches.open('unrelated-fixture'); await other.put('/qa-marker', new Response('unrelated'));
     });
+    const swEvents = await page.createCDPSession(), versions = new Map();
+    swEvents.on('ServiceWorker.workerVersionUpdated', ({ versions: updated }) => {
+      for (const v of updated) if (v.scriptURL === origin + '/sw.js') versions.set(v.versionId, v.status);
+    });
+    await swEvents.send('ServiceWorker.enable');
     site.use(dist);
     await page.evaluate(async () => { const reg = await navigator.serviceWorker.getRegistration(); await reg.update(); });
     await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration()).waiting);
@@ -56,9 +61,29 @@ try {
     await page.evaluate(() => [...document.querySelectorAll('button')].find(b=>b.textContent === 'Обновить').click());
     await page.waitForFunction(() => document.body.textContent.includes('незавершённая запись'));
     assert.equal(await page.evaluate(() => window.routeSentinel), 'same document');
-    report('old worker waits; actual update banner refuses to reload a live draft');
+    const peer = await browser.newPage();
+    await peer.goto(origin + '/', {waitUntil:'domcontentloaded'});
+    await peer.waitForFunction(() => [...document.querySelectorAll('button')].some(b=>b.textContent === 'Обновить'));
+    await peer.evaluate(() => [...document.querySelectorAll('button')].find(b=>b.textContent === 'Обновить').click());
+    // Give activation/controllerchange a chance to fire after the peer clicks.
+    await peer.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg.waiting) throw new Error('peer took over another open diary');
+      await new Promise(resolve => setTimeout(resolve, 750));
+      if (!reg.waiting) throw new Error('migration did not wait for the other tab');
+    });
+    assert.equal(await page.evaluate(() => window.routeSentinel), 'same document');
+    await peer.close();
+    report('old worker waits: a live draft is not reloaded, even if a second tab requests update');
     // Simulate closing the old document, not deleting browser storage or force-activating a worker.
-    await page.goto('about:blank');
+    const waitingId = [...versions].find(([, status]) => status === 'installed')?.[0];
+    assert.ok(waitingId, 'native observer saw the installed migration worker');
+    await page.goto('data:text/html,Outside%20diary%20scope');
+    const deadline = Date.now() + 12000;
+    while (versions.get(waitingId) !== 'activated' && Date.now() < deadline)
+      await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(versions.get(waitingId), 'activated', 'worker activates after all old documents leave');
+    await swEvents.detach();
     await go('/landing/#intro');
     await page.waitForSelector('.open-diary');
     assert.equal(new URL(page.url()).pathname, '/');
