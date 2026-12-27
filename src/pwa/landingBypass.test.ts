@@ -1,13 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import alias from '../../scripts/pages/landing-redirect.html?raw';
 
 describe('public website entry points', () => {
-  it('keeps the existing overview URL while showing visitors the landing at root', () => {
-    const overview = readFileSync('landing/index.html', 'utf8');
-    const alias = readFileSync('scripts/pages/landing-redirect.html', 'utf8');
-    expect(overview.includes('id="legacy-app-launch"')).toBe(true);
-    expect(overview.includes('class="open-diary" href="/app/"')).toBe(true);
+  it('sends the existing overview URL to the root, not to the app', () => {
     expect(alias).toContain("location.replace('/' + location.search + location.hash)");
+    expect(alias).toContain('href="https://usnee.space/"');
     expect(alias).not.toContain('telegram-web-app.js');
   });
 });
