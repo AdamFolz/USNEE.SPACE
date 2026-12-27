@@ -65,16 +65,10 @@ jobs:
         run: npm audit --audit-level=high
         continue-on-error: true
 
-      - name: Verify dist shape (404 live, proto gone)
+      - name: Verify release routes, PWA scope and Telegram menu links
         run: |
-          test -f dist/404.html || { echo "dist/404.html отсутствует"; exit 1; }
-          test ! -e dist/proto || { echo "dist/proto не должен попадать в прод"; exit 1; }
-
-      - name: Copy landing and CNAME into Pages artifact
-        run: |
-          mkdir -p dist/landing
-          cp landing/index.html dist/landing/index.html
-          echo usnee.space> dist/CNAME
+          node --test scripts/pages/*.test.mjs server/tests/*.test.mjs
+          node scripts/pages/verify-build.mjs
 
       - name: Strip sourcemaps from Pages artifact
         # sourcemap: 'hidden' карты генерирует; на Pages их быть не должно
