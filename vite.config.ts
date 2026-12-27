@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import prodHardening from './scripts/vite/prod-hardening.mjs'
+import siteLayout from './scripts/vite/site-layout.mjs'
 
 // Синк-эндпоинты нельзя отдавать runtime-кэшу: ответ из кэш-памяти выглядел бы как
 // «Синхронизировано» (docs/ui-terms.md — статусов ровно четыре, все про реальный
@@ -38,10 +39,11 @@ const STATIC_MAX_AGE_SECONDS = 60 * 24 * 60 * 60
 const NETWORK_MAX_AGE_SECONDS = 30 * 60
 const NETWORK_TIMEOUT_SECONDS = 5
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, isPreview }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const apiOrigins = collectApiOrigins(env)
   const isolatedP1 = mode === 'p1'
+  const appBase = isolatedP1 ? '/' : '/app/'
   if (isolatedP1) {
     const raw = (env.VITE_API_BASE_URL ?? process.env.VITE_API_BASE_URL ?? '').trim()
     let target
@@ -55,7 +57,8 @@ export default defineConfig(({ mode }) => {
   const apiOriginLiteral = apiOrigins.map((o) => JSON.stringify(o)).join(' || ') || 'null'
 
   return {
-    base: '/',
+    base: isPreview ? '/' : appBase,
+    appType: isPreview ? 'mpa' : 'spa',
     // Vite по умолчанию биндится на 'localhost', а на этой машине он разрешается
     // только в ::1 — тогда http://127.0.0.1:5173 не отвечает. Фиксируем IPv4.
     server: {
@@ -97,6 +100,8 @@ export default defineConfig(({ mode }) => {
         // версия» (src/pwa/UpdateBanner.tsx) решает, когда применить обновление,
         // и не трогает перезагрузку при живом черновике формы.
         registerType: 'prompt',
+        scope: appBase,
+        integration: { closeBundleOrder: 'post' },
         // Регистрация — из src/pwa/setupUpdates.tsx (virtual:pwa-register),
         // инлайновый <script> в html не нужен (меньше moving parts для CSP).
         injectRegister: false,
@@ -108,24 +113,24 @@ export default defineConfig(({ mode }) => {
           theme_color: '#0f0d0b',
           background_color: '#0f0d0b',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          // The old default identity came from start_url '/'. Keep existing installs.
+          id: '/',
+          start_url: appBase,
+          scope: appBase,
           icons: [
-            { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-            { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }
+            { src: appBase + 'icon-192.png', sizes: '192x192', type: 'image/png' },
+            { src: appBase + 'icon-512.png', sizes: '512x512', type: 'image/png' }
           ]
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webmanifest}'],
           // /proto — песочница прототипов, в precache и в dist ей не место.
-          globIgnores: ['proto/**', '**/proto/**', 'landing/screens/**'],
+          globIgnores: ['proto/**', '**/proto/**', 'landing/**', ...(!isolatedP1 ? ['privacy/**', 'terms/**', '404.html'] : [])],
           // prompt-режим: waiting worker живёт до явного SKIP_WAITING из баннера.
           skipWaiting: false,
           clientsClaim: false,
           cleanupOutdatedCaches: true,
-          // Mini App SW scope is /usnee-app/, which also covers /landing/.
-          // Without this, NavigationRoute serves the SPA shell there.
-          navigateFallbackDenylist: [/\/landing(?:\/|$)/, /\/proto(?:\/|$)/],
+          navigateFallbackAllowlist: [isolatedP1 ? /^\/(?:index\.html)?(?:\?.*)?$/ : /^\/app\/(?:index\.html)?(?:\?.*)?$/],
           runtimeCaching: [
             {
               // Never cache API responses: sensitive data must not be served from SW cache.
@@ -149,7 +154,7 @@ export default defineConfig(({ mode }) => {
                 sameOrigin && /\.(?:png|jpe?g|webp|svg|woff2?|css|js)$/.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'usnee-static-60d',
+                cacheName: 'usnee-app-static-60d',
                 expiration: {
                   maxAgeSeconds: STATIC_MAX_AGE_SECONDS,
                   maxEntries: 200
@@ -164,7 +169,7 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url, sameOrigin }) => sameOrigin,
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'usnee-network-30m',
+                cacheName: 'usnee-app-network-30m',
                 networkTimeoutSeconds: NETWORK_TIMEOUT_SECONDS,
                 expiration: {
                   maxAgeSeconds: NETWORK_MAX_AGE_SECONDS,
@@ -176,7 +181,8 @@ export default defineConfig(({ mode }) => {
           ]
         }
       }),
-      prodHardening({ apiOrigins, isolatedP1 })
+      prodHardening({ apiOrigins, isolatedP1 }),
+      !isolatedP1 && siteLayout()
     ],
 
     build: {
