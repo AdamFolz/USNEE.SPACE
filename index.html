@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
+  <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0f0d0b" />
   <link rel="icon" type="image/svg+xml" href="/usnee-splash-icon.svg" />
@@ -27,19 +28,6 @@
   -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' '__SCRIPT_HASHES__'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://eu.i.posthog.com https://*.supabase.co '__API_ORIGINS__'; worker-src 'self'; manifest-src 'self'; form-action 'self'; upgrade-insecure-requests" />
   <title>USNEE</title>
-  <script>
-    (function () {
-      if (!/\/landing(?:\/|$)/.test(location.pathname)) return;
-      if (!('serviceWorker' in navigator)) return;
-      if (sessionStorage.getItem('usnee-landing-bypass')) return;
-      navigator.serviceWorker.getRegistrations().then(function (regs) {
-        if (!regs.length) return;
-        sessionStorage.setItem('usnee-landing-bypass', '1');
-        return Promise.all(regs.map(function (r) { return r.unregister(); }))
-          .then(function () { location.reload(); });
-      });
-    })();
-  </script>
   <!--
     telegram-web-app.js вендорен в public/ (скачан 03.12.2026 с https://telegram.org/js/telegram-web-app.js,
     внутренний webAppVersion 6.0+, sha256 файла BAA788A6F686F4238DB1B82CE8E76470930AF7411B18B521EBB95A2C1480A267 —
@@ -48,7 +36,7 @@
     defer: window.Telegram готов до модуля приложения (module-скрипты отложенные и идут
     после defer-скриптов в порядке документа).
   -->
-  <script src="/telegram-web-app.js" defer></script>
+  <script src="%BASE_URL%telegram-web-app.js" defer></script>
   <style>
     html, body { background: #0f0d0b; color: #efe8db; margin: 0; padding: 0; height: 100%; overflow: hidden; }
     #root { height: 100%; }
@@ -81,29 +69,32 @@
         if (root.children.length === 0) showFallback();
       }, 7000);
 
-      function unregisterAll() {
+      var appScope = new URL('%BASE_URL%', location.origin).href;
+      function unregisterApp() {
         if (!('serviceWorker' in navigator)) return Promise.resolve();
         return navigator.serviceWorker.getRegistrations().then(function (regs) {
-          return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+          return Promise.all(regs.filter(function (reg) {
+            var worker = reg.active || reg.waiting || reg.installing;
+            return reg.scope === appScope && worker && worker.scriptURL === appScope + 'sw.js';
+          }).map(function (reg) { return reg.unregister(); }));
         });
       }
 
-      function clearCaches() {
+      function clearAppCaches() {
         if (typeof caches === 'undefined') return Promise.resolve();
-        return caches.keys().then(function (keys) {
-          return Promise.all(keys.map(function (key) { return caches.delete(key); }));
-        });
+        return Promise.all(['workbox-precache-v2-' + appScope, 'usnee-app-static-60d',
+          'usnee-app-network-30m'].map(function (key) { return caches.delete(key); }));
       }
 
       if (button) {
         button.addEventListener('click', function () {
           button.disabled = true;
           button.textContent = 'Сбрасываю кеш…';
-          unregisterAll()
-            .then(clearCaches)
+          unregisterApp()
+            .then(clearAppCaches)
             .catch(function () {})
             .then(function () {
-              var url = location.pathname + '?r=' + Date.now();
+              var url = location.pathname + location.search + (location.search ? '&' : '?') + 'r=' + Date.now() + location.hash;
               location.replace(url);
             });
         });
