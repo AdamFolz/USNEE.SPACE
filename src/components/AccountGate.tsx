@@ -28,6 +28,7 @@ export function AccountGate({ start }: { start: (telegramSync: boolean) => Promi
           <span aria-hidden="true" className="display grid h-10 w-10 place-items-center rounded-xl bg-usnee-brand text-2xl text-white">U</span>
           USNEE
         </div>
+        {import.meta.env.MODE === 'p1' && <InlineNotice tone="pending" title="P1 TEST">Только искусственные данные и отдельный тестовый аккаунт.</InlineNotice>}
         <section className="space-y-4" aria-labelledby="account-title">
           <h1 id="account-title" className="display text-4xl leading-tight">Твой дневник<br />в Telegram</h1>
           <p className="text-body-sm text-usnee-text2">

@@ -86,8 +86,61 @@ describe('Profile', () => {
     expect(screen.getByRole('button', { name: 'Тревога' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Я поел' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+250 мл' })).toBeInTheDocument();
-    expect(screen.getByText('Сегодня: 0 мл')).toBeInTheDocument();
+    expect(screen.getByText('Сегодня: нет отметок о воде')).toBeInTheDocument();
+    expect(screen.getByText('Сегодня: нет отметок о питании')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Что поел?')).toBeInTheDocument();
+  });
+
+  it('reports the weekly average of completed historical sleep in hours', async () => {
+    const now = Date.now();
+    const hour = 3600000;
+    vi.mocked(getSleep).mockResolvedValue([
+      { id: 'completed', startTime: now - 8 * hour, endTime: now - 2 * hour, duration: 6 * hour },
+      { id: 'future', startTime: now + hour, endTime: now + 9 * hour, duration: 8 * hour },
+      { id: 'older', startTime: now - 200 * hour, endTime: now - 190 * hour, duration: 10 * hour }
+    ]);
+    renderProfile();
+    expect(await screen.findByText('Среднее: 6ч')).toBeInTheDocument();
+  });
+
+  it('refreshes weekly sleep statistics as soon as the active session is ended', async () => {
+    const now = Date.now();
+    const hour = 3600000;
+    vi.mocked(getSleep).mockResolvedValue([
+      { id: 'completed', startTime: now - 16 * hour, endTime: now - 10 * hour, duration: 6 * hour },
+      { id: 'active', startTime: now - 4 * hour }
+    ]);
+    renderProfile();
+    await userEvent.click(await screen.findByRole('button', { name: 'Я проснулся' }));
+    expect(await screen.findByText('Среднее: 5ч')).toBeInTheDocument();
+  });
+
+  it('marks a typed food note as unsaved until it is stored', async () => {
+    renderProfile();
+    const note = screen.getByPlaceholderText('Что поел?');
+    await userEvent.type(note, 'fixture');
+    expect(note).toHaveAttribute('data-usnee-unsaved', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Я поел' }));
+    expect(note).toHaveAttribute('data-usnee-unsaved', 'false');
+  });
+
+  it('counts only past affirmative food marks for the current day', async () => {
+    const now = Date.now();
+    const rows = [
+      { id: 'meal', timestamp: now, ate: true },
+      { id: 'negative', timestamp: now, ate: false },
+      { id: 'future', timestamp: now + 60000, ate: true }
+    ];
+    vi.mocked(getFood).mockResolvedValue(rows);
+    renderProfile();
+    expect(await screen.findByText('Сегодня: 1 приём')).toBeInTheDocument();
+  });
+
+  it('distinguishes explicit zero water from an absent observation', async () => {
+    vi.mocked(getWater).mockResolvedValue([{ id: 'zero', timestamp: Date.now(), amount: 0, unit: 'мл' }]);
+    renderProfile();
+    expect(await screen.findByText('Сегодня: 0 мл')).toBeInTheDocument();
+    expect(screen.queryByText('Сегодня: нет отметок о воде')).not.toBeInTheDocument();
   });
 
   it('keeps saved water units distinct and retains the actual saved row after adding a local mark', async () => {
@@ -164,10 +217,16 @@ describe('Profile', () => {
     expect(screen.getByRole('button', { name: 'Записать' })).toBeInTheDocument();
   });
 
-  it('records a mood with the selected intensity', async () => {
+  it('records mood intensity only after an explicit choice and does not reuse it for the next mark', async () => {
     renderProfile();
-    await userEvent.click(screen.getByRole('button', { name: 'Хорошо' }));
-    expect(addMood).toHaveBeenCalledWith(expect.objectContaining({ mood: 'good', intensity: 3 }));
+    const mood = screen.getByRole('button', { name: 'Хорошо' });
+    await userEvent.click(mood);
+    expect(addMood).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Сила состояния 5 из 5' }));
+    await userEvent.click(mood);
+    expect(addMood).toHaveBeenCalledWith(expect.objectContaining({ mood: 'good', intensity: 5 }));
+    await userEvent.click(mood);
+    expect(addMood).toHaveBeenCalledTimes(1);
   });
 
   it('does not claim server sync for locked achievements', async () => {

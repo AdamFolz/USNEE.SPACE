@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,12 +10,25 @@ import Home from './Home';
 const homeState = vi.hoisted(() => ({
   online: true,
   data: {} as any,
-  store: { timers: [], refreshEntries: vi.fn(), setLastRecordContext: vi.fn() }
+  transport: false,
+  snapshot: { entryIds: [] as string[], records: [] as unknown[], operations: [] as unknown[] },
+  store: { timers: [], refreshEntries: vi.fn(), setLastRecordContext: vi.fn(), settings: { syncConsent: false, syncReconciled: false } }
 }));
 
 vi.mock('../hooks/useOnlineStatus', () => ({ useOnlineStatus: () => homeState.online }));
 vi.mock('../hooks/useHomeData', () => ({ useHomeData: () => homeState.data }));
 vi.mock('../stores/appStore', () => ({ useAppStore: (selector: (state: typeof homeState.store) => unknown) => selector(homeState.store) }));
+vi.mock('../services/outboxSync', () => ({ getSyncTransportConfig: () => homeState.transport ? { apiBaseUrl: 'https://example.test', initData: 'fixture' } : null }));
+vi.mock('../utils/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/db')>();
+  return { ...actual, getDB: vi.fn(async () => ({ transaction: () => ({
+    objectStore: (name: string) => ({
+      getAllKeys: async () => homeState.snapshot.entryIds,
+      getAll: async () => name === 'entrySync' ? homeState.snapshot.records : homeState.snapshot.operations
+    }),
+    done: Promise.resolve()
+  }) })) };
+});
 vi.mock('../services/recordPersistence', () => ({
   prepareRecordCommand: vi.fn((draft: { substanceId: string; substanceName?: string; methodId: string; methodName?: string; amountInput: string; amountUnit: string; alone: boolean; batchId?: string }) => ({
     entry: {
@@ -57,6 +70,9 @@ function renderHome() {
 
 beforeEach(() => {
   homeState.online = true;
+  homeState.transport = false;
+  homeState.store.settings = { syncConsent: false, syncReconciled: false };
+  homeState.snapshot = { entryIds: [], records: [], operations: [] };
   homeState.store.refreshEntries.mockClear();
   homeState.data = {
     status: 'ready', entries: [entry], activeBatch: batch, activeSleep: null, activeCheckIn: null,
@@ -65,6 +81,42 @@ beforeEach(() => {
 });
 
 describe('Home', () => {
+  it('shows server-confirmed entry status only after reading an actual acknowledgement', async () => {
+    homeState.transport = true;
+    homeState.store.settings = { syncConsent: true, syncReconciled: true };
+    homeState.snapshot = { entryIds: ['e1'], records: [{ entityId: 'e1', operationId: 'fixture', state: 'synced', revision: 1, lastSyncedAt: '2026-12-01T10:00:00Z' }], operations: [] };
+    renderHome();
+    expect(await screen.findByText('Синхронизировано')).toBeInTheDocument();
+    expect(screen.getByText('Записи основного журнала')).toBeInTheDocument();
+  });
+
+  it('shows pending, blocked and offline correctly without presenting an old acknowledgement as current', async () => {
+    homeState.transport = true;
+    homeState.store.settings = { syncConsent: true, syncReconciled: true };
+    const confirmedAt = '2026-12-01T10:00:00Z';
+    const metadata = { entityId: 'e1', operationId: 'fixture', state: 'pending', revision: 1, lastSyncedAt: confirmedAt };
+    const operation = { entityId: 'e1', operationId: 'fixture', entityType: 'entry' };
+    homeState.snapshot = { entryIds: ['e1'], records: [metadata], operations: [operation] };
+    renderHome();
+    expect(await screen.findByText(/Ждёт отправки/)).toBeInTheDocument();
+    expect(screen.queryByText('Синхронизировано')).not.toBeInTheDocument();
+    homeState.snapshot = { entryIds: ['e1'], records: [{ ...metadata, state: 'failed' }], operations: [{ ...operation, blocked: { errorCode: 'EXPIRED_INIT_DATA' } }] };
+    fireEvent(window, new Event('usnee:sync-changed'));
+    expect(await screen.findByText(/Отправка остановлена/)).toBeInTheDocument();
+    expect(screen.queryByText('Синхронизировано')).not.toBeInTheDocument();
+    expect(screen.getByText(/Подтверждённое сервером изменение/).querySelector('time')).toHaveAttribute('datetime', confirmedAt);
+  });
+
+  it('does not imply server confirmation for a local or partly synced diary', async () => {
+    homeState.transport = true;
+    homeState.store.settings = { syncConsent: true, syncReconciled: true };
+    homeState.snapshot = { entryIds: ['e1', 'e2'], records: [{ entityId: 'e1', operationId: 'fixture', state: 'synced', revision: 1, lastSyncedAt: '2026-12-01T10:00:00Z' }], operations: [] };
+    renderHome();
+    expect(await screen.findByText(/Подтверждённое сервером изменение/)).toBeInTheDocument();
+    expect(screen.getByText('Сохранено на устройстве')).toBeInTheDocument();
+    expect(screen.queryByText('Синхронизировано')).not.toBeInTheDocument();
+  });
+
   it('renders loading without false empty states', () => {
     homeState.data = { ...homeState.data, status: 'loading', hasLoadedOnce: false, entries: [], activeBatch: null };
     renderHome();

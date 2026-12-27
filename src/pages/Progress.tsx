@@ -36,7 +36,6 @@ import { ConfettiBurst } from '../components/ConfettiBurst';
 import { InsightsPanel } from '../components/insights/InsightsPanel';
 import { Button, Surface, TopBar } from '../components/ui';
 
-const DAY = 24 * 60 * 60 * 1000;
 const totalAchievements = ACHIEVEMENTS.length;
 
 const periods: Array<{ id: StatsPeriod; label: string }> = [
@@ -53,32 +52,28 @@ export function Progress() {
   const [water, setWater] = useState<WaterEntry[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failedReads, setFailedReads] = useState<string[]>([]);
+  const [reload, setReload] = useState(0);
   const [period, setPeriod] = useState<StatsPeriod>('7d');
   const emergencyContact = useAppStore((state) => state.settings.emergencyContact);
 
+  useEffect(() => { trackEvent('stats_viewed'); }, []);
   useEffect(() => {
-    trackEvent('stats_viewed');
     let request = 0;
     const load = async () => {
       const current = ++request;
-      try {
-        const [e, m, s, w, b] = await Promise.all([getEntries(), getMoods(), getSleep(), getWater(), getBatches()]);
-        if (current !== request) return;
-        setEntries(e);
-        setMoods(m);
-        setSleep(s);
-        setWater(w);
-        setBatches(b);
-      } catch {
-        if (current !== request) return;
-        setEntries([]);
-        setMoods([]);
-        setSleep([]);
-        setWater([]);
-        setBatches([]);
-      } finally {
-        if (current === request) setLoading(false);
-      }
+      setLoading(true);
+      const [e, m, s, w, b] = await Promise.allSettled([getEntries(), getMoods(), getSleep(), getWater(), getBatches()]);
+      if (current !== request) return;
+      const results = [e, m, s, w, b];
+      const labels = ['Журнал', 'Самочувствие', 'Сон', 'Вода', 'Партии'];
+      setFailedReads(labels.filter((_, i) => results[i].status === 'rejected'));
+      setEntries(e.status === 'fulfilled' ? e.value : []);
+      setMoods(m.status === 'fulfilled' ? m.value : []);
+      setSleep(s.status === 'fulfilled' ? s.value : []);
+      setWater(w.status === 'fulfilled' ? w.value : []);
+      setBatches(b.status === 'fulfilled' ? b.value : []);
+      setLoading(false);
     };
     void load();
     window.addEventListener('usnee:restored', load);
@@ -86,20 +81,23 @@ export function Progress() {
       request++;
       window.removeEventListener('usnee:restored', load);
     };
-  }, []);
+  }, [reload]);
 
-  const last7 = useMemo(() => {
-    const today = startOfDay(Date.now());
-    return Array.from({ length: 7 }, (_, index) => today - (6 - index) * DAY);
-  }, []);
+  const today = new Date(startOfDay(Date.now()));
+  const last7 = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(today);
+    day.setDate(day.getDate() - (6 - index));
+    return day.getTime();
+  });
 
   const periodEntries = useMemo(() => filterHistoricalEntriesByPeriod(entries, period), [entries, period]);
   const simpleStats = useMemo(() => aggregateSimpleStats(periodEntries), [periodEntries]);
 
   const activeDays = useMemo(() => new Set(entries.map((entry) => startOfDay(entry.timestamp))), [entries]);
   const cleanDays = useMemo(() => cleanStreak(entries, Date.now()), [entries]);
-  const moodCount = moods.filter((item) => item.timestamp >= last7[0]).length;
-  const sleepMinutes = sleep.filter((item) => item.duration && item.endTime && item.endTime >= last7[0])
+  const now = Date.now();
+  const moodCount = moods.filter((item) => item.timestamp >= last7[0] && item.timestamp <= now).length;
+  const sleepMinutes = sleep.filter((item) => Number.isFinite(item.duration) && item.duration! > 0 && item.endTime && item.endTime >= last7[0] && item.endTime <= now)
     .reduce((sum, item) => sum + (item.duration || 0), 0) / 60_000;
   const waterSummary = summarizeRecordedWater(water, last7[0]);
 
@@ -139,12 +137,13 @@ export function Progress() {
   const prevLevelRef = useRef(xpSnapshot.level);
   const [celebrate, setCelebrate] = useState(0);
   useEffect(() => {
+    if (loading || failedReads.length) return;
     if (xpSnapshot.level > prevLevelRef.current && prevLevelRef.current > 0) {
       setCelebrate((c) => c + 1);
       hapticNotification('success');
     }
     prevLevelRef.current = xpSnapshot.level;
-  }, [xpSnapshot.level]);
+  }, [xpSnapshot.level, loading, failedReads.length]);
 
   const cards = [
     { icon: CalendarCheck, label: 'Дни без записей', value: cleanDays, suffix: 'подряд', tone: 'text-usnee-success' },
@@ -171,6 +170,17 @@ export function Progress() {
       <TopBar title="Выписка" eyebrow="ЗА ПОСЛЕДНИЕ 7 ДНЕЙ" />
       {loading ? (
         <div role="status" className="h-72 animate-pulse rounded-card bg-usnee-surface motion-reduce:animate-none" />
+      ) : failedReads.length ? (
+        <Surface className="space-y-3 p-4">
+          <div role="alert">
+            <p className="text-body-sm font-bold">Не удалось прочитать все данные</p>
+            <p className="text-caption text-usnee-text2">Недоступно: {failedReads.join(', ')}. Общая сводка скрыта до успешного чтения.</p>
+          </div>
+          {!failedReads.includes('Самочувствие') && <p>Самочувствие: {moodCount} отметок</p>}
+          {!failedReads.includes('Сон') && <p>Сон: {sleepMinutes ? Math.round(sleepMinutes / 60 * 10) / 10 + ' ч' : '—'}</p>}
+          {!failedReads.includes('Вода') && <p>Вода: {waterSummary.knownCount ? waterSummary.totalMl + ' мл' : '—'}{waterSummary.unresolvedCount ? ' (есть количества без мл)' : ''}</p>}
+          <Button variant="secondary" className="w-full" onClick={() => setReload((value) => value + 1)}>Повторить загрузку</Button>
+        </Surface>
       ) : (
         <>
           <Surface className="relative p-4">

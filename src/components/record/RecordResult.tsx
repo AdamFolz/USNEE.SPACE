@@ -34,7 +34,7 @@ export function RecordResult({
       <div>
         <h1 className="text-title-xl">Сохранено на устройстве</h1>
         <p className="mt-2 text-body-sm text-usnee-text2">
-          Запись доступна в Истории и Аналитике. Отправка на сервер появится позже.
+          Запись появилась в истории.
         </p>
         {!showXp && (
           <div className="mt-3 inline-flex items-center gap-1.5 rounded-sm bg-usnee-brand/15 px-3 py-1 text-body-sm font-semibold text-usnee-brand animate-count-up">
@@ -71,7 +71,7 @@ export function RecordResult({
         </Surface>
       )}
       <InlineNotice tone="pending" title="На устройстве">
-        Синхронизация появится, когда будет подключён серверный транспорт.
+        Статус синхронизации дневника можно посмотреть на главном экране.
       </InlineNotice>
       <div className="flex w-full flex-col gap-2">
         <Button variant="danger" loading={undoing} onClick={onUndo}>

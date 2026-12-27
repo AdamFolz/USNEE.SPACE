@@ -14,6 +14,8 @@ const ENTRY_ROUTE = /#\/(add|bulk)(?:\/|\?|$)/;
 export function hasUnsavedFormWork(): boolean {
   if (hasDraftEntries()) return true;
   try {
+    // Другие формы отмечают незаписанный ввод без сохранения его содержимого.
+    if (document.querySelector('[data-usnee-unsaved="true"]')) return true;
     if (!ENTRY_ROUTE.test(window.location.hash)) return false;
     const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
       'textarea, input[type="text"], input[type="number"], input[type="tel"]'

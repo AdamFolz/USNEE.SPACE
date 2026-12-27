@@ -9,6 +9,8 @@ import {
   EXPORT_FORMAT,
   EXPORT_VERSION,
   buildBackupExport,
+  readBackupMeta,
+  writeBackupMeta,
   parseBackupImport,
   runBackupImport,
   importOperationId,
@@ -43,6 +45,21 @@ beforeEach(async () => {
 });
 
 describe('usnee-export: экспорт охватывает все пользовательские сторы', () => {
+  it('exports only explicitly allowed portable settings, not legacy PIN or consent state', async () => {
+    const file = await buildBackupExport({
+      language: 'ru', darkTheme: true, pin: 'fixture-legacy', pinHash: 'fixture-hash',
+      dataExportPassword: 'fixture-password', syncConsent: true, analyticsConsent: true,
+      unknownSecret: 'fixture-extra', activeAccountId: 'fixture-account', emergencyContact: 'fixture-contact'
+    });
+    expect(file.settings).toEqual({ darkTheme: true, language: 'ru' });
+  });
+
+  it('does not record a fresh backup when only preparing the export payload', async () => {
+    writeBackupMeta(123);
+    await buildBackupExport();
+    expect(readBackupMeta().lastBackupAt).toBe(123);
+  });
+
   it('в дампе есть все USER_DATA_STORES кроме wipeBackups/accounts-дубликата в payload', async () => {
     const file = await buildBackupExport();
     expect(file.format).toBe(EXPORT_FORMAT);
@@ -264,5 +281,66 @@ it('rebases an imported edit while preserving its approval block', async () => {
   await acknowledgeOutboxOperation({ operationId: 'create', entityId: entry.id, status: 'accepted', revision: 1, serverTime: '2026-11-11T12:02:00Z' });
   expect(await (await getDB()).get('outbox', 'edit')).toMatchObject({
     baseRevision: 1, blocked: { errorCode: 'IMPORT_REVIEW' }
+  });
+});
+
+const folderFixture = { id: 'folder-a', name: 'Test folder', createdAt: 1, updatedAt: 1 };
+const zeroCounts = { entries: 0, batches: 0, sleep: 0, mood: 0, food: 0, water: 0 };
+const completePayload = { entries: [], batches: [], sleep: [], mood: [], food: [], water: [] };
+const copyFixture = {
+  id: 'copy-a', accountId: folderFixture.id, label: 'Test snapshot', createdAt: 1,
+  counts: zeroCounts, payload: completePayload
+};
+
+describe('portable local folders and snapshots', () => {
+  it('does not install broken folder metadata or snapshots that the app cannot display or restore', async () => {
+    const { getDB, listAccounts, listSnapshots, restoreAccountSnapshot } = await import('./db');
+    const water = { id: 'kept-water', timestamp: 1, amount: 1, unit: 'ml' };
+    const db = await getDB();
+    await db.put('water', water);
+    const report = await runBackupImport(parseBackupImport({
+      format: EXPORT_FORMAT, v: EXPORT_VERSION, entries: [],
+      accounts: [folderFixture, { id: 'partial-folder' }],
+      accountSnapshots: [
+        copyFixture,
+        { ...copyFixture, id: 'missing-counts', counts: null },
+        { ...copyFixture, id: 'incomplete-payload', payload: { ...completePayload, water: null } },
+        { ...copyFixture, id: 'missing-row', counts: { ...zeroCounts, water: 1 } },
+        { ...copyFixture, id: 'bad-key', counts: { ...zeroCounts, water: 1 }, payload: { ...completePayload, water: [{}] } }
+      ],
+      entriesByStore: { water: [{ ...water, amount: 8 }, { ...water, id: 'new-water' }] }
+    }));
+    const { snapshotSummary } = await import('../domain/accounts');
+    const installed = await listSnapshots(folderFixture.id);
+    expect.soft(() => installed.map(item => snapshotSummary(item.counts))).not.toThrow();
+    expect.soft((await listAccounts()).map(x => x.id)).toEqual([folderFixture.id]);
+    expect.soft(installed.map(x => x.id)).toEqual([copyFixture.id]);
+    expect.soft(report.perStore.accounts).toEqual({ accepted: 1, skipped: 1, duplicates: 0 });
+    expect.soft(report.perStore.accountSnapshots).toEqual({ accepted: 1, skipped: 4, duplicates: 0 });
+    expect.soft(report).toMatchObject({ accepted: 4, applied: 3, skipped: 5, duplicates: 1 });
+    expect(report.problems.length).toBeGreaterThan(0);
+    expect(await restoreAccountSnapshot(copyFixture.id)).toBe(0);
+    expect(await db.get('water', water.id)).toEqual(water);
+    expect(await db.get('water', 'new-water')).toEqual({ ...water, id: 'new-water' });
+  });
+
+  it('the app can import and restore a genuine saved folder copy on a fresh synthetic database', async () => {
+    const { getDB, putAccount, saveAccountSnapshot, restoreAccountSnapshot, listSnapshots } = await import('./db');
+    const water = { id: 'archive-water', timestamp: 1, amount: 3, unit: 'ml' };
+    const source = await getDB();
+    await putAccount(folderFixture);
+    await source.add('water', water);
+    const snapshot = await saveAccountSnapshot(folderFixture.id);
+    // Keep this row only in the snapshot, not in the live collection.
+    await source.delete('water', water.id);
+    const original = serializeExport(await buildBackupExport());
+    closeDB();
+    indexedDB = new IDBFactory();
+    const report = await runBackupImport(parseBackupImport(JSON.parse(original)));
+    expect(report.perStore.accountSnapshots).toEqual({ accepted: 1, skipped: 0, duplicates: 0 });
+    expect(await listSnapshots(folderFixture.id)).toEqual([snapshot]);
+    expect(await restoreAccountSnapshot(snapshot.id)).toBe(1);
+    expect(await (await getDB()).get('water', water.id)).toEqual(water);
+    expect(await restoreAccountSnapshot(snapshot.id)).toBe(0);
   });
 });

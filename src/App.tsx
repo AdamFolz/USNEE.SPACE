@@ -23,7 +23,7 @@ import { Partials } from './pages/Partials';
 import InjectionMap from './pages/InjectionMap';
 import Learn from './pages/Learn';
 import { initTelegramMiniApp, getTelegramStartParam, startParamToPath, subscribeTelegramViewport } from './integrations/telegram';
-import { setAnalyticsConsent, trackEvent } from './integrations/analytics';
+import { subscribeAnalyticsConsent, trackEvent } from './integrations/analytics';
 import { useAccountRestore } from './hooks/useAccountRestore';
 import { useOutboxSync } from './hooks/useOutboxSync';
 import { getSyncTransportConfig } from './services/outboxSync';
@@ -63,9 +63,7 @@ function App({ telegramSync = false }: { telegramSync?: boolean }) {
     }
   }, [telegramSync]);
 
-  useEffect(() => {
-    setAnalyticsConsent(settings.analyticsConsent === true);
-  }, [settings.analyticsConsent]);
+  useEffect(() => subscribeAnalyticsConsent(), []);
 
   const location = useLocation();
   const navigate = useNavigate();

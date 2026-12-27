@@ -5,6 +5,7 @@ module.exports = [
   {
     ignores: [
       'dist/**',
+      'build/p1/**',
       'node_modules/**',
       'coverage/**',
       'public/**',

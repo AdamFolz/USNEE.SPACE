@@ -21,6 +21,7 @@ import { SUBSTANCES } from '../constants/substances';
 import { buildLastRecordContext, type QuickRecordDraft } from '../domain/record';
 import { useHomeData } from '../hooks/useHomeData';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useHomeSyncStatus } from '../hooks/useHomeSyncStatus';
 import { useAppStore } from '../stores/appStore';
 import { prepareRecordCommand, persistPreparedRecord } from '../services/recordPersistence';
 import { trackEvent } from '../integrations/analytics';
@@ -68,8 +69,8 @@ function BackupAgeNotice() {
   useEffect(() => { setDays(daysSinceLastBackup()); }, []);
   if (!dismissed && days !== undefined && days > 14) {
     return (
-      <InlineNotice tone="pending" title={`Последний бэкап: ${days} дн. назад`}>
-        <p>Экспорт в файл — единственная резервная копия дневника. Свежая копия переживает очистку кеша и смену телефона.</p>
+      <InlineNotice tone="pending" title={`Последняя отметка экспорта: ${days} дн. назад`}>
+        <p>Проверь, что экспортированный файл действительно сохранён. Локальная отметка экспорта не подтверждает наличие резервной копии.</p>
         <div className="mt-2 flex gap-3">
           <button type="button" className="text-caption text-usnee-accent underline" onClick={() => navigate('/settings')}>
             Сделать экспорт
@@ -94,6 +95,9 @@ function BackupAgeNotice() {
 export default function Home() {
   const navigate = useNavigate();
   const online = useOnlineStatus();
+  const syncConsent = useAppStore((state) => state.settings?.syncConsent === true);
+  const syncReconciled = useAppStore((state) => state.settings?.syncReconciled === true);
+  const syncStatus = useHomeSyncStatus(syncConsent, syncReconciled);
   const data = useHomeData();
   const timers = useAppStore((state) => state.timers);
   const refreshEntries = useAppStore((state) => state.refreshEntries);
@@ -191,7 +195,7 @@ export default function Home() {
         <div className="rabbit-header">
           <HomeHeader
             now={now}
-            status={<SyncStatus online={online} state="local-only" />}
+            status={<SyncStatus online={online} {...syncStatus} />}
           />
           <RabbitEye />
         </div>
@@ -205,7 +209,7 @@ export default function Home() {
       <div className="rabbit-header">
         <HomeHeader
           now={now}
-          status={<SyncStatus online={online} state="local-only" />}
+          status={<SyncStatus online={online} {...syncStatus} />}
         />
         <RabbitEye />
       </div>

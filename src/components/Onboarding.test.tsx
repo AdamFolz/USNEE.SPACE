@@ -11,11 +11,13 @@ describe('Onboarding', () => {
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
     expect(screen.getByText('Новая запись')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
+    expect(screen.getByText(/В недельной выписке собраны отмеченные часы сна/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
     expect(screen.getByText('Уровни и ранги')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
     expect(screen.getByText('Синхронизация в Telegram')).toBeInTheDocument();
     expect(screen.getByText(/Синхронизацию можно выключить/)).toBeInTheDocument();
+    expect(screen.getByText(/Сон, самочувствие, вода, еда и NORS пока остаются на устройстве/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Далее/ }));
     expect(screen.getByText('Резервная копия')).toBeInTheDocument();
     expect(screen.getByText(/У меня есть файл/)).toBeInTheDocument();
