@@ -43,7 +43,7 @@ async function prepareAccountSync(signal: AbortSignal) {
   return true;
 }
 
-function App({ telegramSync = false }: { telegramSync?: boolean }) {
+function App({ telegramSync = false, initialSyncConsent = false }: { telegramSync?: boolean; initialSyncConsent?: boolean }) {
   const [dbReady, setDbReady] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
   const unlocked = useAppStore((s) => s.unlocked);
@@ -58,10 +58,10 @@ function App({ telegramSync = false }: { telegramSync?: boolean }) {
 
   useEffect(() => {
     const state = useAppStore.getState();
-    if (telegramSync && state.settings.syncConsent === undefined) {
+    if (initialSyncConsent && state.settings.syncConsent === undefined) {
       state.updateSettings({ syncConsent: true });
     }
-  }, [telegramSync]);
+  }, [initialSyncConsent]);
 
   useEffect(() => subscribeAnalyticsConsent(), []);
 

@@ -4,9 +4,10 @@ import { openTelegramAccount } from '../integrations/account';
 import { Button } from './ui/Button';
 import { InlineNotice } from './ui/InlineNotice';
 
-export function AccountGate({ start }: { start: (telegramSync: boolean) => Promise<void> }) {
+type GateError = 'session' | 'network';
+export function AccountGate({ start, initialError = null }: { start: (telegramSync: boolean) => Promise<void>; initialError?: GateError | null }) {
   const [busy, setBusy] = useState<'telegram' | 'local' | null>(null);
-  const [error, setError] = useState<'session' | 'network' | null>(null);
+  const [error, setError] = useState<GateError | null>(initialError);
 
   async function enter(mode: 'telegram' | 'local') {
     if (busy) return;
