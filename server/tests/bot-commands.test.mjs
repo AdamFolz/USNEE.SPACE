@@ -68,6 +68,7 @@ test('список setMyCommands и menu button', () => {
     assert.match(command, /^[a-z]+$/);
     assert.ok(description.length > 0 && description.length <= 256, command);
   }
+  assert.equal(APP_URL, 'https://usnee.space/app/');
   assert.deepEqual(menuButton(), {
     type: 'web_app',
     text: 'Открыть дневник',
@@ -75,6 +76,13 @@ test('список setMyCommands и menu button', () => {
   });
   assert.equal(messageFor('start').buttons[0][0].web_app.url, APP_URL);
   assert.equal(messageFor('settings').buttons[0][0].web_app.url, APP_URL);
+});
+
+test('документы остаются в корне сайта, не под /app/', () => {
+  const { text } = messageFor('terms', { appUrl: 'https://example.test/app/' });
+  assert.ok(text.includes('https://example.test/terms/'));
+  assert.ok(text.includes('https://example.test/privacy/'));
+  assert.ok(!text.includes('https://example.test/app/'));
 });
 
 test('registerBot на моке fetch: команды, menu button, дефолтная команда', async () => {
