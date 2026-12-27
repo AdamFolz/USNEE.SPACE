@@ -98,5 +98,15 @@ try {
   await go('/app/'); await appMounted(); await controlled('/app/sw.js');
   if (old) { await go('/'); await appMounted(); assert.equal(new URL(page.url()).pathname, '/app/'); }
   report('scoped worker serves installed diary offline, including upgraded root shortcut');
+  if (process.env.USNEE_ROLLBACK_DIST) {
+    site.offline(false); site.use(process.env.USNEE_ROLLBACK_DIST);
+    await go('/?source=rollback#/history'); await appMounted();
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash,
+      '/app/?source=rollback#/history');
+    await go('/landing/#intro'); await page.waitForSelector('header .open-diary');
+    assert.equal(new URL(page.url()).pathname, '/landing/');
+    if (old) assert.equal(await fixture(), 'fixture');
+    report('app-first rollback keeps /app/, saved row and old links; /landing/ serves overview');
+  }
   assert.deepEqual(errors, [], 'no uncaught page JS errors');
 } finally { await browser.close(); await site.stop(); }
