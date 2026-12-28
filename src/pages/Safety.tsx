@@ -1,3 +1,4 @@
+import { registerTelegramBackHandler } from '../integrations/telegram';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { AlertTriangle, Phone, Heart, Wind, ChevronDown, ChevronUp, Play, Square, CheckCircle, Siren, Shield, UserPlus, Timer, Volume2 } from 'lucide-react';
 import { NorsSession, TimerState, Substance } from '../types';
@@ -93,6 +94,10 @@ export default function Safety() {
   const norsWatchRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // --- Overdose checklist ---
+  // Back must never acknowledge a check-in or dismiss an emergency by leaving the route.
+  useEffect(() => norsPromptOpen || norsEmergencyOpen
+    ? registerTelegramBackHandler(() => { /* explicit action on the safety screen only */ })
+    : undefined, [norsPromptOpen, norsEmergencyOpen]);
   const [checkedSigns, setCheckedSigns] = useState<Record<number, boolean>>({});
   const checkedCount = Object.values(checkedSigns).filter(Boolean).length;
   const showOverdoseBanner = checkedCount >= 3;

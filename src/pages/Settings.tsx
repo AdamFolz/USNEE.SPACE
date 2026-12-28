@@ -1,3 +1,4 @@
+import { registerTelegramBackHandler } from '../integrations/telegram';
 import { ThemeCatalog } from '../components/ThemeCatalog';
 import { DiaryRoadmap } from '../components/DiaryRoadmap';
 import { accountId, telegramLaunch } from '../integrations/account';
@@ -42,6 +43,7 @@ export default function Settings() {
   const todayCount = useAppStore((s) => s.todayCount);
 
   const [pinModal, setPinModal] = useState(false);
+  useEffect(() => pinModal ? registerTelegramBackHandler(() => setPinModal(false)) : undefined, [pinModal]);
   const pinDialogRef = useRef<HTMLDivElement>(null);
   const [pinStep, setPinStep] = useState<'new' | 'confirm' | 'verify'>('new');
   const [pinNew, setPinNew] = useState('');
@@ -465,7 +467,7 @@ export default function Settings() {
                 <p className="text-xs text-usnee-text2">PIN блокирует интерфейс, но не шифрует хранилище.</p>
               </div>
             </div>
-            <label className="relative inline-flex cursor-pointer items-center">
+            <label className="relative inline-flex min-h-11 shrink-0 cursor-pointer items-center">
               <input
                 type="checkbox"
                 checked={!!settings.pinHash}
@@ -473,8 +475,8 @@ export default function Settings() {
                 aria-label="PIN-код"
                 className="peer sr-only"
               />
-              <div className="h-6 w-12 rounded-full bg-usnee-border transition-colors peer-checked:bg-usnee-brand" />
-              <div className="absolute left-1 top-1 h-4 w-4 rounded-full bg-usnee-text transition-transform peer-checked:translate-x-6" />
+              <div className="h-6 w-12 rounded-full bg-usnee-border transition-colors peer-checked:bg-usnee-brand peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--color-border-focus)]" />
+              <div className="absolute left-1 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-usnee-text transition-transform peer-checked:translate-x-6" />
             </label>
           </div>
 
@@ -490,11 +492,12 @@ export default function Settings() {
 
           {/* SOS emergency contact */}
           <div className="rounded-lg border-2 border-usnee-border bg-usnee-surface p-3">
-            <div className="mb-2 flex items-center gap-2 text-sm font-medium text-usnee-text">
-              <Phone className="h-4 w-4 text-usnee-danger" />
+            <label htmlFor="settings-emergency-contact" className="mb-2 flex items-center gap-2 text-sm font-medium text-usnee-text">
+              <Phone className="h-4 w-4 text-usnee-danger" aria-hidden="true" />
               Телефон для SOS
-            </div>
+            </label>
             <input
+              id="settings-emergency-contact"
               type="tel"
               value={settings.emergencyContact || ''}
               onChange={(e) => updateSettings({ emergencyContact: e.target.value || undefined })}
@@ -503,13 +506,6 @@ export default function Settings() {
             />
             <p className="mt-1 text-xs text-usnee-text2">
               Используется в SOS-кнопке. {EMERGENCY_NUMBER_REGION_NOTE_RU}
-            </p>
-          </div>
-
-          <div className="rounded-lg bg-usnee-surface2 p-3">
-            <p className="text-sm font-medium text-usnee-text">Паник-кнопка</p>
-            <p className="mt-1 text-xs text-usnee-text2">
-              Держи 2 секунды в правом верхнем углу для мгновенного выхода из приложения. Полезно, если кто-то заглядывает через плечо.
             </p>
           </div>
 
@@ -579,11 +575,11 @@ export default function Settings() {
         <div className="space-y-3 rounded-lg bg-usnee-surface p-4">
           {import.meta.env.MODE === 'p1' ? <p className="text-xs text-usnee-text2">P1 TEST: аналитика отключена для этой сборки. Только тестовые записи.</p> : (
           <div className="border-b border-usnee-surface2 pb-3">
-            <label className="flex items-center justify-between gap-3">
+            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
               <span className="text-body-sm font-medium text-usnee-text">Разрешить обезличенную аналитику</span>
               <input
                 type="checkbox"
-                className="h-5 w-5 accent-usnee-brand"
+                className="h-5 w-5 shrink-0 accent-usnee-brand"
                 checked={analyticsAllowed}
                 onChange={(event) => setConsentSaveFailed(!setAnalyticsConsent(event.target.checked))}
               />
@@ -686,7 +682,7 @@ export default function Settings() {
                 <p className="text-sm font-medium text-usnee-text">{item.label}</p>
                 <p className="text-xs text-usnee-text2">{item.sub}</p>
               </div>
-              <label className="relative inline-flex cursor-pointer items-center">
+              <label className="relative inline-flex min-h-11 shrink-0 cursor-pointer items-center">
                 <input
                   type="checkbox"
                   checked={!!settings[item.key]}
@@ -694,8 +690,8 @@ export default function Settings() {
                   aria-label={item.label}
                   className="peer sr-only"
                 />
-                <div className="h-6 w-12 rounded-full bg-usnee-border transition-colors peer-checked:bg-usnee-brand" />
-                <div className="absolute left-1 top-1 h-4 w-4 rounded-full bg-usnee-text transition-transform peer-checked:translate-x-6" />
+                <div className="h-6 w-12 rounded-full bg-usnee-border transition-colors peer-checked:bg-usnee-brand peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--color-border-focus)]" />
+                <div className="absolute left-1 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-usnee-text transition-transform peer-checked:translate-x-6" />
               </label>
             </div>
           ))}
@@ -709,8 +705,9 @@ export default function Settings() {
         </h2>
         <div className="space-y-3 rounded-lg bg-usnee-surface p-4">
           <div>
-            <label className="mb-2 block text-sm font-medium text-usnee-text">ПАВ для лимита</label>
+            <label htmlFor="settings-limit-substance" className="mb-2 block text-sm font-medium text-usnee-text">ПАВ для лимита</label>
             <select
+              id="settings-limit-substance"
               value={settings.limitSubstance || ''}
               onChange={(e) => updateSettings({ limitSubstance: e.target.value || undefined })}
               className="big-tap w-full rounded-lg bg-usnee-surface2 px-3 py-3 text-sm text-usnee-text outline-none"
@@ -722,8 +719,9 @@ export default function Settings() {
             </select>
           </div>
           <div>
-            <label className="mb-2 block text-sm font-medium text-usnee-text">Лимит записей в день</label>
+            <label htmlFor="settings-daily-limit" className="mb-2 block text-sm font-medium text-usnee-text">Лимит записей в день</label>
             <input
+              id="settings-daily-limit"
               type="number"
               min={1}
               max={50}

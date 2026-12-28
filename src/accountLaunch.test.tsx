@@ -26,12 +26,12 @@ afterEach(async () => {
   delete window.Telegram;
 });
 
-async function launch(initData: string, id = '11', status = 200) {
+async function launch(initData: string, id = '11', status = 200, pending?: Promise<Response>) {
   await unmount();
   vi.resetModules();
   document.body.innerHTML = '<div id="root"></div><div id="boot-fallback"></div>';
   window.Telegram = { WebApp: { initData } };
-  const fetcher = vi.fn(async () => Response.json({ telegramId: id }, { status }));
+  const fetcher = vi.fn(async () => pending ?? Response.json({ telegramId: id }, { status }));
   vi.stubGlobal('fetch', fetcher);
   await act(async () => { await import('./main'); });
   return fetcher;
@@ -42,6 +42,47 @@ async function choose() {
   await screen.findByText('test: diary', {}, { timeout: 4000 });
 }
 const settingsKey = 'tg:11:usnee-app-store';
+
+it('waits for the fresh account reply before opening any database, showing a diary, or transferring journal data', async () => {
+  await launch('first-launch'); await choose();
+  const dbOpen = vi.spyOn(indexedDB, 'open');
+  let release!: (r: Response) => void;
+  const pending = new Promise<Response>(resolve => { release = resolve; });
+  const api = await launch('fresh-cold-launch', '11', 200, pending);
+  expect(screen.getByRole('status')).toBeInTheDocument();
+  expect(screen.queryByText('test: diary')).toBeNull();
+  expect(dbOpen).not.toHaveBeenCalled();
+  const account = await import('./integrations/account');
+  expect(account.accountId()).toBeUndefined();
+  expect(account.accountTransport()).toBeNull();
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api).toHaveBeenCalledWith('https://server.test/api/account', expect.objectContaining({
+    headers: { 'X-Telegram-Init-Data': 'fresh-cold-launch' },
+  }));
+  await act(async () => { release(Response.json({ telegramId: '11' })); });
+  await screen.findByText('test: diary');
+  expect(new Set(dbOpen.mock.calls.map(args => args[0]))).toEqual(new Set(['tg:11:usnee-db']));
+  const db = await (await import('./utils/db')).getDB();
+  expect(await db.count('entries')).toBe(0);
+  expect(await db.count('outbox')).toBe(0);
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
+it('asks once if the marker is gone despite a retained account store, then resumes on the following cold start', async () => {
+  await launch('legacy-launch'); await choose();
+  const before = localStorage.getItem(settingsKey);
+  expect(before).not.toBeNull();
+  localStorage.removeItem('usnee-telegram-preference-v1');
+  const afterLoss = await launch('marker-missing');
+  expect(afterLoss).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /Войти через Telegram/ })).toBeInTheDocument();
+  expect(localStorage.getItem(settingsKey)).toBe(before);
+  await choose();
+  const cold = await launch('next-cold-launch');
+  await screen.findByText('test: diary');
+  expect(cold).toHaveBeenCalledTimes(1);
+  expect((await import('./integrations/account')).accountId()).toBe('11');
+});
 
 it('requires explicit legacy entry, then freshly verifies the remembered account without restoring revoked sync consent', async () => {
   const first = await launch('first-signed-launch');

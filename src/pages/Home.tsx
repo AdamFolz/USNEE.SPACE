@@ -34,11 +34,24 @@ function getSubstanceName(id?: string): string {
   return SUBSTANCES.find((substance) => substance.id === id)?.name ?? 'Свой вариант';
 }
 
+const overviewKey = () => accountKey('usnee-home-week-summary-hidden-v1');
+
+function readOverviewPreference() {
+  try {
+    return { hidden: localStorage.getItem(overviewKey()) === '1', saved: true };
+  } catch {
+    return { hidden: false, saved: false };
+  }
+}
+
 /** Экспорт — единственный бэкап: напоминаем, когда копия старше двух недель. */
 function BackupAgeNotice() {
   const navigate = useNavigate();
   const [days, setDays] = useState<number | undefined>(undefined);
-  const [dismissed, setDismissed] = useState(localStorage.getItem(accountKey('usnee-backup-banner-dismissed')) === '1');
+  const [dismissed, setDismissed] = useState(() => {
+    try { return localStorage.getItem(accountKey('usnee-backup-banner-dismissed')) === '1'; }
+    catch { return false; }
+  });
   useEffect(() => { setDays(daysSinceLastBackup()); }, []);
   if (!dismissed && days !== undefined && days > 14) {
     return (
@@ -52,7 +65,7 @@ function BackupAgeNotice() {
             type="button"
             className="text-caption text-usnee-text3 underline"
             onClick={() => {
-              localStorage.setItem(accountKey('usnee-backup-banner-dismissed'), '1');
+              try { localStorage.setItem(accountKey('usnee-backup-banner-dismissed'), '1'); } catch { /* only dismiss for this screen */ }
               setDismissed(true);
             }}
           >
@@ -78,6 +91,19 @@ export default function Home() {
   const showToast = useToast().showToast;
   const [now, setNow] = useState(Date.now());
   const [repeating, setRepeating] = useState(false);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [overview, setOverview] = useState(readOverviewPreference);
+
+  function setSummaryHidden(hidden: boolean) {
+    let saved = false;
+    try {
+      const key = overviewKey();
+      if (hidden) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+      saved = localStorage.getItem(key) === (hidden ? '1' : null);
+    } catch { /* the choice still works for the open page */ }
+    setOverview({ hidden, saved });
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -268,7 +294,7 @@ export default function Home() {
         <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
       </Button>
 
-      {!showFirstRecordEmpty && (
+      {!showFirstRecordEmpty && !overview.hidden && (
         <section aria-labelledby="home-summary" className="space-y-3">
           <h2 id="home-summary" className="text-title-md">Сводка</h2>
           <WeeklySummaryCard entries={entries} todayCount={todayCount} now={now} />
@@ -287,6 +313,23 @@ export default function Home() {
         activeCheckIn={data.activeCheckIn}
         now={now}
       />
+
+      <div className="space-y-2">
+        <Button variant="ghost" size="sm" onClick={() => setOverviewOpen(open => !open)}
+          aria-expanded={overviewOpen} aria-controls="home-overview-settings">
+          Настроить состав обзора
+        </Button>
+        <div id="home-overview-settings" hidden={!overviewOpen}>
+          <label className="flex min-h-11 items-center gap-2 text-body-sm">
+            <input type="checkbox" className="h-4 w-4 accent-usnee-accent" checked={!overview.hidden}
+              onChange={event => setSummaryHidden(!event.target.checked)} />
+            Показывать сводку
+          </label>
+          <p className="text-caption text-usnee-text3">Скрытие не удаляет записи. Настройка только на этом устройстве.</p>
+          <Button variant="ghost" size="sm" onClick={() => setSummaryHidden(false)}>Сбросить состав обзора</Button>
+          {!overview.saved && <p role="status" className="text-caption text-usnee-text2">Сохранять настройку не удалось. Изменение действует до ухода с этой страницы.</p>}
+        </div>
+      </div>
 
       {!online && (
         <InlineNotice tone="info" title="Работа без сети">

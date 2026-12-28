@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AppShell } from '../components/AppShell';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BulkAdd from './BulkAdd';
@@ -53,6 +54,22 @@ function renderPage() {
 
 describe('BulkAdd', () => {
   beforeEach(() => persistPreparedRecord.mockClear());
+
+  it('does not drop an edited bulk form on an accidental back press', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/add/bulk']}><AppShell><Routes>
+      <Route path="/add/bulk" element={<BulkAdd />} /><Route path="/add" element={<p>Родитель</p>} />
+    </Routes></AppShell></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: /Ещё строка/i }));
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Остаться' }));
+    expect(screen.getByText('Строка 2')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    await user.click(screen.getByRole('button', { name: 'Выйти без сохранения' }));
+    expect(await screen.findByText('Родитель')).toBeVisible();
+    expect(persistPreparedRecord).not.toHaveBeenCalled();
+  });
 
   it('starts with one row and a disabled save button', () => {
     renderPage();

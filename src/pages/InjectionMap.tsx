@@ -118,7 +118,7 @@ export default function InjectionMap() {
 
   return (
     <div className="space-y-4 pb-8">
-      <TopBar title="Карта мест" onBack={() => params.has('route') ? navigate(-1) : navigate('/settings')} />
+      <TopBar title="Карта мест" />
       {error && (
         <InlineNotice tone="danger" title="Ошибка">
           {error}

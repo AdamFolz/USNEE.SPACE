@@ -72,11 +72,29 @@ describe('Profile', () => {
   it('renders every section without data', async () => {
     renderProfile();
     expect(screen.getByRole('heading', { name: 'Самоконтроль' })).toBeInTheDocument();
-    expect(screen.getByText('Трекер сна')).toBeInTheDocument();
+    expect(await screen.findByText('Трекер сна')).toBeInTheDocument();
     expect(screen.getByText('Дневник настроения')).toBeInTheDocument();
     expect(screen.getByText('Питание и вода')).toBeInTheDocument();
     expect(screen.getByText('Таймер до следующего')).toBeInTheDocument();
     expect(await screen.findByText(/За последние 30 дней записей нет/)).toBeInTheDocument();
+  });
+
+  it('shows loading and handles a read failure without claiming empty observations; retries safely', async () => {
+    const error = new DOMException('fixture', 'SecurityError');
+    vi.mocked(getWater).mockRejectedValueOnce(error).mockResolvedValue([{ id: 'fixture-water', timestamp: Date.now(), amount: 125, unit: 'мл' }]);
+    renderProfile();
+    expect(screen.getByRole('status')).toHaveTextContent('Загружаем записи');
+    expect(screen.queryByText('Сегодня: нет отметок о воде')).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось прочитать записи');
+    expect(screen.queryByText(/нет отметок/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Первая запись')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+250 мл' })).not.toBeInTheDocument();
+    expect(screen.getByText('Дни без записей')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+    expect(await screen.findByText('Сегодня: 125 мл')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getWater).toHaveBeenCalledTimes(2);
+    expect(addWater).not.toHaveBeenCalled();
   });
 
   it('shows self-care controls on empty lists', async () => {
@@ -117,7 +135,7 @@ describe('Profile', () => {
 
   it('marks a typed food note as unsaved until it is stored', async () => {
     renderProfile();
-    const note = screen.getByPlaceholderText('Что поел?');
+    const note = await screen.findByPlaceholderText('Что поел?');
     await userEvent.type(note, 'fixture');
     expect(note).toHaveAttribute('data-usnee-unsaved', 'true');
     await userEvent.click(screen.getByRole('button', { name: 'Я поел' }));
@@ -219,7 +237,7 @@ describe('Profile', () => {
 
   it('records mood intensity only after an explicit choice and does not reuse it for the next mark', async () => {
     renderProfile();
-    const mood = screen.getByRole('button', { name: 'Хорошо' });
+    const mood = await screen.findByRole('button', { name: 'Хорошо' });
     await userEvent.click(mood);
     expect(addMood).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Сила состояния 5 из 5' }));
@@ -236,13 +254,28 @@ describe('Profile', () => {
     expect(screen.queryByText(/синхронизировано/i)).not.toBeInTheDocument();
   });
 
+  it('keeps account actions separate from the daily observations', async () => {
+    renderProfile();
+    const account = screen.getByText('Аккаунт и настройки').closest('details')!;
+    expect(account.open).toBe(false);
+    await userEvent.click(screen.getByText('Аккаунт и настройки'));
+    expect(account.open).toBe(true);
+    expect(within(account).getByRole('button', { name: 'Локальные копии' })).toBeVisible();
+    expect(within(account).getByRole('button', { name: 'Настройки и синхронизация' })).toBeVisible();
+    expect(within(account).queryByRole('button', { name: 'Я поел' })).toBeNull();
+  });
+
   it('persists a clean-day mark to localStorage', async () => {
     renderProfile();
     const section = screen.getByText('Дни без записей').closest('section');
     expect(section).not.toBeNull();
     const days = within(section as HTMLElement).getAllByRole('button');
     expect(days).toHaveLength(7);
+    expect(new Set(days.map(day => day.getAttribute('aria-label'))).size).toBe(7);
+    expect(days[0]).toHaveAccessibleName(/[а-я]+,? \d+ [а-я]+/i);
+    expect(days[0]).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(days[0]);
+    expect(days[0]).toHaveAttribute('aria-pressed', 'true');
     const saved = JSON.parse(localStorage.getItem('usnee-clean-days') ?? '[]');
     expect(saved).toHaveLength(1);
   });

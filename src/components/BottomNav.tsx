@@ -1,6 +1,7 @@
 import { History, NotebookText, Plus, ScrollText, UserRound } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { cx } from './ui';
+import { SosButton } from './SosButton';
 import { hapticSelection } from '../integrations/telegram';
 
 const navItems = [
@@ -15,9 +16,9 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Основная навигация"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-[calc(.75rem+var(--safe-area-left))] pr-[calc(.75rem+var(--safe-area-right))] pb-[calc(.75rem+var(--safe-area-bottom))]"
+      className="relative z-40 shrink-0 bg-usnee-bg pl-[calc(.5rem+var(--safe-area-left))] pr-[calc(.5rem+var(--safe-area-right))] pt-2 pb-[calc(.5rem+max(var(--safe-area-bottom),var(--content-safe-area-bottom)))]"
     >
-      <div className="diary-tabs pointer-events-auto relative mx-auto grid h-[4.5rem] max-w-lg grid-cols-5 rounded-[1rem] border border-usnee-border bg-usnee-surface px-1 shadow-card">
+      <div className="diary-tabs relative mx-auto grid min-h-[4rem] max-w-lg grid-cols-6 rounded-[1rem] border border-usnee-border bg-usnee-surface px-1 shadow-card">
         <span className="paper-grain pointer-events-none absolute inset-0 overflow-hidden rounded-[1rem]" aria-hidden="true" />
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -56,6 +57,7 @@ export function BottomNav() {
             </NavLink>
           );
         })}
+        <SosButton />
       </div>
     </nav>
   );

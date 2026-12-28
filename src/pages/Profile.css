@@ -1,0 +1,53 @@
+.profile-view { container-type: inline-size; overflow-wrap: anywhere; }
+.profile-account { border-bottom: 1px solid var(--color-border-subtle); }
+.profile-account summary { list-style: none; }
+.profile-account summary::-webkit-details-marker { display: none; }
+.profile-account[open] summary > svg { transform: rotate(180deg); }
+.profile-link {
+  display: flex; align-items: center; gap: .5rem; min-height: 2.75rem;
+  color: var(--color-text-primary); font-size: .875rem; text-align: left;
+  text-decoration: underline; text-underline-offset: .2em; overflow-wrap: anywhere;
+}
+.profile-panel {
+  background: var(--color-surface-1); border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card, .75rem); padding: .875rem;
+}
+.profile-panel > h2 {
+  margin-bottom: .625rem; color: var(--color-text-primary);
+  font-size: 1rem; line-height: 1.25; text-transform: none; letter-spacing: normal;
+}
+.profile-panel > h2 svg { color: var(--color-text-secondary); }
+.profile-panel > div { background: transparent; padding: 0; }
+.profile-action, .profile-day {
+  min-height: 2.75rem; min-width: 0; border-radius: var(--radius-md, .5rem);
+  border: 1px solid var(--color-border-default); background: var(--color-surface-2);
+  color: var(--color-text-primary); font: inherit; font-size: .875rem; font-weight: 500;
+}
+.profile-action { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; padding: .3rem .6rem; }
+.profile-action:disabled { background: transparent; color: var(--color-text-secondary); border-style: dashed; }
+.profile-view :is(button,input,summary):focus-visible {
+  outline: 2px solid var(--color-text-primary); outline-offset: 2px;
+}
+.profile-ratings { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: .25rem; }
+.profile-rating { min-height: 44px; padding-inline: .25rem; }
+.profile-rating[aria-pressed=true], .profile-day[aria-pressed=true] {
+  border: 2px solid var(--color-text-primary); background: var(--color-surface-3); font-weight: 700;
+}
+.profile-moods, .profile-days, .profile-steppers { display: grid; gap: .375rem; }
+.profile-moods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.profile-moods button { font-size: .8125rem; padding-inline: .25rem; line-height: 1.2; overflow-wrap: anywhere; }
+.profile-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.profile-day { display: grid; align-content: center; justify-items: center; position: relative; gap: .125rem; padding: .25rem; line-height: 1.1; }
+.profile-steppers { grid-template-columns: repeat(auto-fit, minmax(min(9rem,100%),1fr)); }
+.profile-steppers > div > div { gap: .25rem; }
+.profile-step { width: 2.75rem; min-height: 2.75rem; padding: 0; }
+.profile-steppers span { min-width: 2ch; width: auto; flex: 1; }
+@container (min-width: 20.25rem) { .profile-moods { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@container (min-width: 23.5rem) { .profile-days { grid-template-columns: repeat(7,minmax(0,1fr)); } }
+
+/* Keep the achievement cards readable when the root text size increases. */
+.profile-achievements { min-width: 0; overflow-wrap: anywhere; }
+.profile-achievement-grid { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 18rem) {
+  .profile-achievement-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

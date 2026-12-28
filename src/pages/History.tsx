@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Search, Trash2, X } from 'lucide-react';
 import type { EntrySyncRecord } from '../contracts';
 import type { Batch, ConsumptionEntry, SiteZoneId } from '../types';
 import { RecordedZoneMap, entryHistoryZone, type HistoryZone } from '../components/record/RecordedZoneMap';
@@ -16,6 +16,10 @@ import { SUBSTANCES } from '../constants/substances';
 import { BottomSheet, Button, Dialog, InlineNotice, StatusBadge, Surface, TopBar } from '../components/ui';
 import { RecordSummary, HistoryDashboard } from '../components/record';
 
+const normalizeSearch = (value: string) => value.normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').trim();
+const recordedName = (entry: ConsumptionEntry) =>
+  entry.substanceName || SUBSTANCES.find((item) => item.id === entry.substanceId)?.name || entry.substanceId;
+
 function toLocalDateTime(timestamp: number): string {
   const date = new Date(timestamp);
   return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -27,10 +31,25 @@ export function History() {
   const [syncById, setSyncById] = useState<Record<string, EntrySyncRecord>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [readFailed, setReadFailed] = useState(false);
   const [selected, setSelected] = useState<ConsumptionEntry | null>(null);
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [siteZones, setSiteZones] = useState<Record<string, SiteZoneId>>({});
   const [zoneFilter, setZoneFilter] = useState<HistoryZone | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [searchNotes, setSearchNotes] = useState(false);
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setQuery('');
+    setSearchNotes(false);
+  }, []);
+  // No persistence or telemetry. App unmounts History on PIN lock and on navigation.
+  useEffect(() => {
+    const onVisibility = () => { if (document.hidden) closeSearch(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [closeSearch]);
   const [editing, setEditing] = useState<ConsumptionEntry | null>(null);
   const [deleteEntry, setDeleteEntry] = useState<ConsumptionEntry | null>(null);
   const [editTime, setEditTime] = useState('');
@@ -52,9 +71,10 @@ export function History() {
       const zones = Object.fromEntries(siteList.map(site => [site.id, site.zoneId]));
       setSiteZones(zones);
       setZoneFilter(previous => previous && sorted.some(entry => !entry.reversedAt && entryHistoryZone(entry, zones) === previous) ? previous : null);
+      setReadFailed(false);
       return sorted;
     } catch {
-      setError('Не удалось прочитать локальную историю');
+      setReadFailed(true);
       return [];
     } finally {
       setLoading(false);
@@ -112,14 +132,20 @@ export function History() {
     }
   };
 
-  const visibleEntries = useMemo(() => {
+  const zoneEntries = useMemo(() => {
     const matching = zoneFilter ? entries.filter(entry => entryHistoryZone(entry, siteZones) === zoneFilter) : entries;
     return matching.length ? matching : entries;
   }, [entries, siteZones, zoneFilter]);
+  const normalizedQuery = normalizeSearch(query);
+  const visibleEntries = useMemo(() => !normalizedQuery ? zoneEntries : zoneEntries.filter(entry =>
+    normalizeSearch(recordedName(entry)).includes(normalizedQuery) ||
+    (searchNotes && normalizeSearch(entry.notes ?? '').includes(normalizedQuery))
+  ), [zoneEntries, normalizedQuery, searchNotes]);
   const content = useMemo(() => {
     if (loading) {
       return <div role="status" className="h-40 animate-pulse rounded-card bg-usnee-surface motion-reduce:animate-none" />;
     }
+    if (readFailed) return null;
     if (!entries.length) {
       return (
         <Surface className="p-6 text-center">
@@ -131,6 +157,14 @@ export function History() {
           >
             Сделать запись
           </Link>
+        </Surface>
+      );
+    }
+    if (normalizedQuery && !visibleEntries.length) {
+      return (
+        <Surface className="p-4 text-center">
+          <p className="text-body-md font-bold">Ничего не найдено</p>
+          <p className="mt-1 text-body-sm text-usnee-text2">Измени запрос или сними фильтр карты.</p>
         </Surface>
       );
     }
@@ -168,10 +202,7 @@ export function History() {
                         : sync
                           ? 'На устройстве'
                           : 'Только на устройстве';
-          const substance =
-            entry.substanceName ||
-            SUBSTANCES.find((item) => item.id === entry.substanceId)?.name ||
-            entry.substanceId;
+          const substance = recordedName(entry);
           const color = SUBSTANCES.find((item) => item.id === entry.substanceId)?.color ?? 'var(--color-brand-primary)';
           return (
             <Surface key={entry.id} className="overflow-hidden p-0">
@@ -223,20 +254,52 @@ export function History() {
         })}
       </div>
     );
-  }, [entries, visibleEntries, loading, syncById, siteNames]);
+  }, [entries, visibleEntries, loading, readFailed, syncById, siteNames, normalizedQuery]);
 
-  const eyebrow = loading ? 'Загрузка…' : formatCountRu(entries.length, RECORD_FORMS);
+  const eyebrow = loading ? 'Загрузка…' : readFailed ? 'Данные недоступны' : formatCountRu(entries.length, RECORD_FORMS);
+  const notice = readFailed && !loading ? 'Не удалось прочитать локальную историю' : error;
 
   return (
     <div className="space-y-4 pb-8">
       <TopBar title="Журнал" eyebrow={eyebrow} />
-      {error && (
+      {notice && (
         <InlineNotice tone="danger" title="Ошибка">
-          {error}
+          {notice}
         </InlineNotice>
       )}
-      {entries.length > 0 && <HistoryDashboard entries={entries} batches={batches} />}
-      {!loading && !error && <RecordedZoneMap entries={entries} siteZones={siteZones} selected={zoneFilter} onSelect={setZoneFilter} />}
+      {readFailed && !loading && <Button variant="secondary" className="w-full" onClick={() => void load()}>Повторить загрузку</Button>}
+      {!readFailed && entries.length > 0 && <HistoryDashboard entries={entries} batches={batches} />}
+      {!loading && !readFailed && !error && <RecordedZoneMap entries={entries} siteZones={siteZones} selected={zoneFilter} onSelect={setZoneFilter} />}
+      {!loading && !readFailed && !error && entries.length > 0 && (
+        searchOpen ? (
+          <Surface className="space-y-2 p-3">
+            <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-usnee-border bg-usnee-bg px-3 focus-within:ring-2 focus-within:ring-usnee-focus">
+                <Search className="h-4 w-4 shrink-0 text-usnee-text3" aria-hidden="true" />
+                <input type="text" aria-label="Поиск по журналу" placeholder="Часть названия" value={query} autoFocus
+                  autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={200}
+                  onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') closeSearch(); }}
+                  className="min-h-11 w-full min-w-0 bg-transparent text-body-sm text-usnee-text outline-none focus-visible:!outline-none" />
+              </div>
+              <Button variant="ghost" iconOnly aria-label="Закрыть поиск" onClick={closeSearch}><X className="h-4 w-4" aria-hidden="true" /></Button>
+            </div>
+            <label className="flex min-h-11 items-center gap-2 text-body-sm text-usnee-text2">
+              <input type="checkbox" className="h-4 w-4 accent-usnee-accent" checked={searchNotes} onChange={event => setSearchNotes(event.target.checked)} />
+              Искать и в заметках
+            </label>
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <p role="status" className="text-body-sm text-usnee-text2">
+                {normalizedQuery ? `Найдено: ${visibleEntries.length} из ${zoneEntries.length}` : zoneFilter ? 'По всем датам выбранной зоны' : 'По всем датам'}
+              </p>
+              {query && <Button variant="ghost" size="sm" onClick={() => setQuery('')}>Очистить запрос</Button>}
+            </div>
+          </Surface>
+        ) : (
+          <Button variant="secondary" className="w-full justify-start" onClick={() => setSearchOpen(true)}>
+            <Search className="h-4 w-4" aria-hidden="true" /> Поиск по журналу
+          </Button>
+        )
+      )}
       {content}
       <BottomSheet open={Boolean(selected)} onClose={() => setSelected(null)} title="Запись">
         {selected && (

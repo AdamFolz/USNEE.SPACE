@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useAppBack } from '../hooks/useAppBack';
+import { registerTelegramBackHandler } from '../integrations/telegram';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Save, Trash2 } from 'lucide-react';
-import { Button, Surface, TopBar } from '../components/ui';
+import { Button, Dialog, Surface, TopBar } from '../components/ui';
 import { SubstanceIcon } from '../components/record/SubstanceIcon';
 import { METHODS } from '../constants/methods';
 import { SUBSTANCES } from '../constants/substances';
@@ -20,6 +22,9 @@ interface BulkRow {
   occurredAt: number;
 }
 
+// Native fields share the same height and radius; 16px avoids focus-zoom on iOS.
+const fieldClass = 'block min-h-12 w-full min-w-0 max-w-full rounded-md border border-usnee-border bg-usnee-surface text-base text-usnee-text';
+
 const toLocalInput = (timestamp: number) => {
   const date = new Date(timestamp);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -37,6 +42,9 @@ const rowErrors = (row: BulkRow): string[] => {
 
 export default function BulkAdd() {
   const navigate = useNavigate();
+  const returnToPrevious = useAppBack();
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [touched, setTouched] = useState(false);
   const defaults = useQuickRecordDefaults();
   const setLastRecordContext = useAppStore((state) => state.setLastRecordContext);
   const now = Date.now();
@@ -47,14 +55,21 @@ export default function BulkAdd() {
   const [savedCount, setSavedCount] = useState(0);
   const [problems, setProblems] = useState<string[]>([]);
 
+  useEffect(() => {
+    if (touched || saving) return registerTelegramBackHandler(() => {
+      if (!saving) setLeaveOpen(true);
+    }, 'screen');
+  }, [touched, saving]);
   const totalValid = rows.filter((row) => rowErrors(row).length === 0).length;
 
   const update = (key: number, patch: Partial<BulkRow>) => {
+    setTouched(true);
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
     setProblems([]);
   };
 
   const addRow = () => {
+    setTouched(true);
     setRows((current) => {
       const last = current[current.length - 1];
       // Повторяем вещество, способ и единицу прошлой строки: чаще всего доза следующая
@@ -145,7 +160,7 @@ export default function BulkAdd() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <TopBar title="Массовая запись" eyebrow="ПАЧКОЙ ЗА ДЕНЬ" onBack={() => navigate('/add')} />
+      <TopBar title="Массовая запись" eyebrow="ПАЧКОЙ ЗА ДЕНЬ" />
 
       <p className="text-body-sm text-usnee-text2">
         Вспомнил вечером — впиши всё сразу. Строки сохранятся по очереди, каждая останется на устройстве.
@@ -155,46 +170,47 @@ export default function BulkAdd() {
         {rows.map((row, index) => {
           const errors = rowErrors(row);
           return (
-            <Surface key={row.key} className="p-3">
+            <Surface key={row.key} className="min-w-0 p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-caption uppercase text-usnee-text3">Строка {index + 1}</span>
                 {rows.length > 1 && (
-                  <button
-                    type="button"
+                  <Button
+                    iconOnly
+                    variant="ghost"
                     onClick={() => removeRow(row.key)}
                     aria-label={`Удалить строку ${index + 1}`}
-                    className="grid h-9 w-9 place-items-center rounded-md text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-danger"
+                    className="shrink-0 text-usnee-text3 hover:text-usnee-danger"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  </Button>
                 )}
               </div>
 
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <label className="col-span-1 block">
+              <div className="mt-2 grid min-w-0 gap-2 min-[520px]:grid-cols-2">
+                <label className="relative block min-w-0">
                   <span className="sr-only">Вещество</span>
-                  <div className="flex items-center gap-2">
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
                     <SubstanceIcon substanceId={row.substanceId} color={SUBSTANCES.find((s) => s.id === row.substanceId)?.color} />
-                    <select
-                      value={row.substanceId}
-                      onChange={(event) => update(row.key, { substanceId: event.target.value })}
-                      className="min-h-12 w-full min-w-0 rounded-md border border-usnee-border bg-usnee-surface px-2 text-body-sm text-usnee-text"
-                    >
-                      <option value="">Вещество</option>
-                      {SUBSTANCES.map((substance) => (
-                        <option key={substance.id} value={substance.id}>
-                          {substance.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  </span>
+                  <select
+                    value={row.substanceId}
+                    onChange={(event) => update(row.key, { substanceId: event.target.value })}
+                    className={`${fieldClass} pl-11 pr-2`}
+                  >
+                    <option value="">Вещество</option>
+                    {SUBSTANCES.map((substance) => (
+                      <option key={substance.id} value={substance.id}>
+                        {substance.name}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <label className="col-span-1 block">
+                <label className="block min-w-0">
                   <span className="sr-only">Способ</span>
                   <select
                     value={row.methodId}
                     onChange={(event) => update(row.key, { methodId: event.target.value })}
-                    className="min-h-12 w-full rounded-md border border-usnee-border bg-usnee-surface px-2 text-body-sm text-usnee-text"
+                    className={`${fieldClass} px-3`}
                   >
                     <option value="">Способ</option>
                     {METHODS.map((method) => (
@@ -206,20 +222,20 @@ export default function BulkAdd() {
                 </label>
               </div>
 
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 grid min-w-0 grid-cols-2 gap-2">
                 <input
                   value={row.amountInput}
                   onChange={(event) => update(row.key, { amountInput: event.target.value })}
                   inputMode="decimal"
                   aria-label="Количество"
                   placeholder="0"
-                  className="num min-h-12 w-20 rounded-md border border-usnee-border bg-usnee-surface px-2 text-center text-body-md text-usnee-text"
+                  className={`${fieldClass} num px-3 text-center`}
                 />
                 <select
                   value={row.amountUnit}
                   onChange={(event) => update(row.key, { amountUnit: event.target.value as QuickRecordDraft['amountUnit'] })}
                   aria-label="Единица"
-                  className="min-h-12 w-16 rounded-md border border-usnee-border bg-usnee-surface px-1 text-center text-body-sm text-usnee-text"
+                  className={`${fieldClass} px-3 text-center`}
                 >
                   <option value="мг">мг</option>
                   <option value="мл">мл</option>
@@ -234,7 +250,7 @@ export default function BulkAdd() {
                     if (!Number.isNaN(parsed)) update(row.key, { occurredAt: parsed });
                   }}
                   aria-label="Когда"
-                  className="num min-h-12 min-w-0 flex-1 rounded-md border border-usnee-border bg-usnee-surface px-2 text-body-sm text-usnee-text"
+                  className={`${fieldClass} num col-span-full px-3`}
                 />
               </div>
 
@@ -264,11 +280,16 @@ export default function BulkAdd() {
         </Surface>
       )}
 
-      <Button size="lg" onClick={() => void save()} loading={saving} disabled={totalValid === 0}>
+      <Button onClick={() => void save()} loading={saving} disabled={totalValid === 0}>
         <Save className="h-5 w-5" aria-hidden="true" />
         Записать {totalValid > 0 ? `${totalValid} шт.` : 'пачкой'}
       </Button>
 
+      <Dialog open={leaveOpen} onClose={() => setLeaveOpen(false)} title="Выйти из формы?"
+        footer={<><Button variant="secondary" onClick={() => setLeaveOpen(false)}>Остаться</Button>
+          <Button variant="danger" onClick={returnToPrevious}>Выйти без сохранения</Button></>}>
+        Введённые строки не сохранятся.
+      </Dialog>
       <p className="pb-2 text-center text-caption text-usnee-text3">
         Отменить можно по одной — в журнале, пока запись свежая.
       </p>

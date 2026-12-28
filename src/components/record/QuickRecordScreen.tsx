@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ListPlus, Save } from 'lucide-react';
+import { useAppBack } from '../../hooks/useAppBack';
 import { Link, useNavigate } from 'react-router-dom';
 import type { QuickRecordDraft } from '../../domain/record';
 import { findRecentDuplicate, lastRecordContextFromEntry, parseRecordAmount, validateRecordDraft } from '../../domain/record';
@@ -53,6 +54,7 @@ function isDraftDirty(current: QuickRecordDraft, baseline: QuickRecordDraft, dra
 
 export function QuickRecordScreen() {
   const navigate = useNavigate();
+  const returnToPrevious = useAppBack();
   const defaults = useQuickRecordDefaults();
   const online = useOnlineStatus();
   const refreshEntries = useAppStore((state) => state.refreshEntries);
@@ -145,7 +147,8 @@ export function QuickRecordScreen() {
     });
   };
 
-  const requestLeave = () => {
+  const requestLeave = useCallback(() => {
+    if (saving) return;
     if (picker) {
       setPicker(null);
       return;
@@ -158,17 +161,18 @@ export function QuickRecordScreen() {
       setLeaveOpen(false);
       return;
     }
+    if (mapOpen) { setMapOpen(false); return; }
     if (dirty) {
       setLeaveOpen(true);
       return;
     }
-    goHome();
-  };
+    returnToPrevious();
+  }, [dirty, duplicateOpen, leaveOpen, mapOpen, picker, returnToPrevious, saving]);
 
   useEffect(() => {
     if (defaults.status !== 'ready' || savedCommand) return undefined;
-    return registerTelegramBackHandler(requestLeave);
-  }, [defaults.status, savedCommand, dirty, picker, duplicateOpen, leaveOpen, current, draft]);
+    return registerTelegramBackHandler(requestLeave, 'screen');
+  }, [defaults.status, savedCommand, requestLeave]);
 
   useEffect(() => {
     if (savedCommand) return undefined;
@@ -309,14 +313,14 @@ export function QuickRecordScreen() {
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-4">
         <TopBar
           title="Новая запись"
+          className="[&_h1]:whitespace-normal [&_h1]:leading-tight"
           eyebrow={online ? undefined : 'Без сети'}
           compact
-          onBack={requestLeave}
           action={<Link
             to="/add/bulk"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-caption uppercase tracking-[.12em] text-usnee-text3 transition-colors hover:bg-usnee-surface2 hover:text-usnee-text"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-usnee-borderStrong bg-usnee-surface2 px-3 text-body-sm font-semibold text-usnee-text transition-colors focus-visible:ring-2 focus-visible:ring-usnee-focus"
           >
-            <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            <ListPlus className="h-4 w-4" aria-hidden="true" />
             Пачкой
           </Link>}
         />
@@ -443,21 +447,8 @@ export function QuickRecordScreen() {
           error={saveError || (current.amountInput && !amount.valid ? amount.error : undefined)}
           disabled={saving}
           onChange={(amountInput) => update({ amountInput })}
+          onUnitChange={(amountUnit) => update({ amountUnit, amountInput: '' })}
         />
-        <div className="flex justify-center gap-2">
-          <ChoiceChip
-            selected={current.amountUnit === 'мл'}
-            onClick={() => update({ amountUnit: 'мл', amountInput: '' })}
-          >
-            мл
-          </ChoiceChip>
-          <ChoiceChip
-            selected={current.amountUnit === 'мг'}
-            onClick={() => update({ amountUnit: 'мг', amountInput: '' })}
-          >
-            мг
-          </ChoiceChip>
-        </div>
         {errors.length > 0 && current.amountInput && (
           <p role="alert" className="text-body-sm text-usnee-danger">
             {errors[0]}
@@ -488,7 +479,7 @@ export function QuickRecordScreen() {
             type="datetime-local"
             value={toLocalDateTime(current.occurredAt)}
             onChange={(event) => update({ occurredAt: new Date(event.target.value).getTime() })}
-            className="min-h-12 w-full rounded-lg border border-usnee-border bg-usnee-bg px-3"
+            className="block min-h-12 w-full min-w-0 max-w-full rounded-lg border border-usnee-border bg-usnee-bg px-3 text-base"
           />
           <label className="block text-body-sm font-bold" htmlFor="record-note">
             Заметка
@@ -544,10 +535,10 @@ export function QuickRecordScreen() {
         open={leaveOpen}
         onClose={() => setLeaveOpen(false)}
         title="Выйти без сохранения?"
-        description="Несохранённые данные записи будут потеряны."
+        description="Запись не будет добавлена в журнал."
         footer={
           <div className="flex flex-col gap-2">
-            <Button variant="danger" onClick={goHome}>
+            <Button variant="secondary" onClick={returnToPrevious}>
               Выйти
             </Button>
             <Button variant="secondary" onClick={() => setLeaveOpen(false)}>

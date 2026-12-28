@@ -1,3 +1,4 @@
+import './Profile.css';
 import { accountId } from '../integrations/account';
 import { accountKey } from '../integrations/account';
 import { useState, useEffect, useMemo, useRef } from 'react';
@@ -16,7 +17,7 @@ import { summarizeRecordedWater } from '../domain/waterHistory';
 import { MoodEntry, ConsumptionEntry, SleepEntry, WaterEntry, FoodEntry } from '../types';
 import {
   Moon, Sun, Star, Utensils, Droplets, Timer, Calendar, Award,
-  TrendingUp, Check, X, Plus, Minus, Activity, Settings, Zap
+  TrendingUp, Check, X, Plus, Minus, Activity, ChevronDown, Settings, Zap
 } from 'lucide-react';
 import { formatCountRu, RECORD_FORMS, SLEEP_FORMS } from '../utils/pluralize';
 import { countRankEligibleAchievements, RANKS, daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
@@ -25,7 +26,8 @@ import { achievementIcon } from '../constants/achievementVisuals';
 
 interface CleanDay {
   dayStart: number;
-  dateStr: string;
+  weekday: string;
+  date: number;
   label: string;
 }
 
@@ -35,6 +37,8 @@ export default function Profile() {
   const addTimer = useAppStore((s) => s.addTimer);
   const removeTimer = useAppStore((s) => s.removeTimer);
 
+  const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [entries, setEntries] = useState<ConsumptionEntry[]>([]);
   const [moods, setMoods] = useState<MoodEntry[]>([]);
   const [sleepList, setSleepList] = useState<SleepEntry[]>([]);
@@ -54,40 +58,49 @@ export default function Profile() {
   const emergencyContact = useAppStore((state) => state.settings.emergencyContact);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Load all data
+  // Never interpret an unavailable journal as an empty one.
   useEffect(() => {
+    let cancelled = false;
+    setLoadStatus('loading');
     const load = async () => {
-      const [e, m, s, f, w, b] = await Promise.all([
-        getEntries(), getMoods(), getSleep(), getFood(), getWater(), getBatches()
-      ]);
-      setEntries(e);
-      setMoods(m);
-      setSleepList(s);
-      setFoodList(f);
-      setWaterList(w);
-
-      // Check for active sleep
-      const active = s.find((x) => !x.endTime);
-      if (active) setActiveSleep(active);
-
-      setUnlockedAchievements(
-        evaluateUnlockedAchievements({
+      try {
+        const [e, m, s, f, w, b] = await Promise.all([
+          getEntries(), getMoods(), getSleep(), getFood(), getWater(), getBatches()
+        ]);
+        if (cancelled) return;
+        const achievements = evaluateUnlockedAchievements({
           entries: e,
           water: w,
           batches: b,
           hasEmergencyContact: Boolean(emergencyContact)
-        })
-      );
+        });
+        setEntries(e);
+        setMoods(m);
+        setSleepList(s);
+        setFoodList(f);
+        setWaterList(w);
+        setActiveSleep(s.find((x) => !x.endTime) ?? null);
+        setUnlockedAchievements(achievements);
+        setLoadStatus('ready');
+      } catch {
+        if (!cancelled) setLoadStatus('error');
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [emergencyContact, activeAccountId, loadAttempt]);
+
+  useEffect(() => {
+    let cancelled = false;
     if (activeAccountId) {
       listAccounts()
-        .then((rows) => setActiveAccount(rows.find((row) => row.id === activeAccountId) ?? null))
-        .catch(() => setActiveAccount(null));
+        .then((rows) => { if (!cancelled) setActiveAccount(rows.find((row) => row.id === activeAccountId) ?? null); })
+        .catch(() => { if (!cancelled) setActiveAccount(null); });
     } else {
       setActiveAccount(null);
     }
-    };
-    load();
-  }, [emergencyContact]);
+    return () => { cancelled = true; };
+  }, [activeAccountId]);
 
   // Load clean days from localStorage
   useEffect(() => {
@@ -170,8 +183,9 @@ export default function Profile() {
       d.setHours(0, 0, 0, 0);
       days.push({
         dayStart: d.getTime(),
-        dateStr: d.toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric' }),
-        label: i === 0 ? 'Сегодня' : i === 1 ? 'Завтра' : ''
+        weekday: d.toLocaleDateString('ru-RU', { weekday: 'short' }),
+        date: d.getDate(),
+        label: d.toLocaleDateString('ru-RU', { weekday: 'long', month: 'long', day: 'numeric' })
       });
     }
     return days;
@@ -286,15 +300,6 @@ export default function Profile() {
     anxious: 'Тревога'
   };
 
-  const moodColors: Record<string, string> = {
-    euphoric: 'bg-usnee-success',
-    good: 'bg-usnee-info',
-    neutral: 'bg-usnee-border',
-    irritable: 'bg-usnee-warning',
-    depressed: 'bg-usnee-info',
-    anxious: 'bg-usnee-accent'
-  };
-
   const rankView = useMemo(
     () =>
       rankSnapshot({
@@ -330,36 +335,41 @@ export default function Profile() {
   }, [unlockedAchievements]);
 
   return (
-      <div className="space-y-6 pb-8">
-        <div className="flex items-start justify-between gap-3 pr-14">
-          <div>
-            <h1 className="display text-title-xl text-usnee-text">Самоконтроль</h1>
-            <p className="mt-1 text-sm text-usnee-text2">{accountId() ? `Telegram · ID ${accountId()}` : 'Локальный дневник'}</p>
-            <button
-              type="button"
-              onClick={() => navigate('/accounts')}
-              className="mt-1 text-caption text-usnee-text3 underline decoration-usnee-border underline-offset-2 transition-colors hover:text-usnee-text"
-            >
+    <div className="profile-view space-y-4 pb-8">
+      <header className="space-y-1">
+        <p className="text-label uppercase text-usnee-text2">Профиль</p>
+        <h1 className="display text-title-xl text-usnee-text">Самоконтроль</h1>
+        <details className="profile-account">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm text-usnee-text2">
+            Аккаунт и настройки <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className="space-y-1 border-t border-usnee-borderSubtle py-2">
+            <p className="break-words text-body-sm text-usnee-text2">{accountId() ? `Telegram · ID ${accountId()}` : 'Локальный дневник'}</p>
+            <button type="button" className="profile-link" onClick={() => navigate('/accounts')}>
               {activeAccount ? `Копии · ${activeAccount.name}` : 'Локальные копии'}
             </button>
+            <button type="button" className="profile-link" onClick={() => navigate('/settings')}>
+              <Settings size={16} aria-hidden="true" /> Настройки и синхронизация
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('/settings')}
-            className="big-tap inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-usnee-border bg-usnee-surface text-usnee-text transition-all active:scale-95"
-            aria-label="Настройки"
-          >
-            <Settings className="h-5 w-5" aria-hidden="true" />
-          </button>
+        </details>
+      </header>
+
+      {loadStatus === 'loading' && (
+        <p role="status" className="profile-panel text-sm text-usnee-text2">Загружаем записи…</p>
+      )}
+      {loadStatus === 'error' && (
+        <div className="profile-panel space-y-3">
+          <p role="alert" className="text-sm text-usnee-text">Не удалось прочитать записи. Попробуй загрузить их снова.</p>
+          <button type="button" className="profile-action w-full" onClick={() => {
+            setLoadStatus('loading');
+            setLoadAttempt((attempt) => attempt + 1);
+          }}>Повторить загрузку</button>
         </div>
-
-        <button type="button" onClick={() => navigate('/settings')}
-          className="flex min-h-12 w-full items-center justify-between rounded-lg border border-usnee-border bg-usnee-surface px-4 py-3 text-left text-sm font-semibold text-usnee-text">
-          Синхронизация с Telegram <span aria-hidden="true">→</span>
-        </button>
-
-        {/* Трекер сна */}
-      <section className="space-y-3">
+      )}
+      {loadStatus === 'ready' && <>
+      {/* Трекер сна */}
+      <section className="profile-panel">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
           <Moon className="h-4 w-4" /> Трекер сна
         </h2>
@@ -374,7 +384,7 @@ export default function Profile() {
                   </p>
               <button
                 onClick={handleSleepEnd}
-                className="big-tap flex w-full items-center justify-center gap-2 rounded-lg bg-usnee-warning py-3 text-sm font-semibold text-usnee-bg transition-all active:scale-95"
+                className="profile-action w-full"
               >
                 <Sun className="h-4 w-4" /> Я проснулся
               </button>
@@ -383,7 +393,7 @@ export default function Profile() {
             <div className="space-y-3">
               <button
                 onClick={handleSleepStart}
-                className="big-tap flex w-full items-center justify-center gap-2 rounded-lg bg-usnee-surface2 py-3 text-sm font-semibold text-usnee-text transition-all active:scale-95"
+                className="profile-action w-full"
               >
                 <Moon className="h-4 w-4" /> Я ложусь спать
               </button>
@@ -410,13 +420,13 @@ export default function Profile() {
       </section>
 
       {/* Дневник настроения */}
-      <section className="space-y-3">
+      <section className="profile-panel">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
           <Activity className="h-4 w-4" /> Дневник настроения
         </h2>
         <div className="rounded-lg bg-usnee-surface p-4 space-y-4">
           <p className="text-xs text-usnee-text2">Выбери силу состояния от 1 до 5, затем настроение. Можно ничего не отмечать.</p>
-          <div className="flex justify-center gap-1">
+          <div role="group" aria-label="Сила состояния" className="profile-ratings">
             {[1, 2, 3, 4, 5].map((i) => (
               <button
                 type="button"
@@ -424,19 +434,19 @@ export default function Profile() {
                 onClick={() => setMoodIntensity(i)}
                 aria-label={`Сила состояния ${i} из 5`}
                 aria-pressed={i === moodIntensity}
-                className={`big-tap p-1 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${i <= (moodIntensity ?? 0) ? 'text-usnee-warning' : 'text-usnee-border'}`}
+                className="profile-action profile-rating"
               >
-                <Star className="h-6 w-6 fill-current" aria-hidden="true" />
+                {i}
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="profile-moods">
             {Object.entries(moodLabels).map(([key, label]) => (
               <button
                 key={key}
                 onClick={() => handleMood(key as MoodEntry['mood'])}
                 disabled={moodIntensity === null}
-                className={`big-tap rounded-lg py-2 text-xs font-medium text-usnee-text transition-all active:scale-95 disabled:opacity-50 ${moodColors[key]}`}
+                className="profile-action"
               >
                 {label}
               </button>
@@ -462,7 +472,7 @@ export default function Profile() {
       </section>
 
       {/* Питание и вода */}
-      <section className="space-y-3">
+      <section className="profile-panel">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
           <Utensils className="h-4 w-4" /> Питание и вода
         </h2>
@@ -474,19 +484,20 @@ export default function Profile() {
                 value={foodText}
                 data-usnee-unsaved={foodText.length > 0}
                 onChange={(e) => setFoodText(e.target.value)}
+                aria-label="Что поел?"
                 placeholder="Что поел?"
-                className="big-tap flex-1 rounded-lg bg-usnee-surface2 px-3 py-2 text-sm text-usnee-text outline-none placeholder:text-usnee-text2"
+                className="min-h-11 w-0 min-w-0 flex-1 rounded-lg border border-usnee-border bg-usnee-surface2 px-3 text-base text-usnee-text placeholder:text-usnee-text2"
               />
               <button
                 onClick={handleFood}
-                className="big-tap flex items-center gap-1 rounded-lg bg-usnee-success px-4 py-2 text-sm font-medium text-white transition-all active:scale-95"
+                className="profile-action shrink-0"
               >
                 <Plus className="h-4 w-4" /> Я поел
               </button>
             </div>
             <p className="text-xs text-usnee-text2">Сегодня: {todayFood.marks ? formatCountRu(todayFood.count, ['приём', 'приёма', 'приёмов']) : 'нет отметок о питании'}</p>
           </div>
-          <div className="flex items-center justify-between rounded-lg bg-usnee-surface2 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-usnee-borderSubtle pt-2">
             <div>
               <p className="text-sm font-medium text-usnee-text">Вода</p>
               <p className="text-xs text-usnee-text2">Сегодня: {todayWater.knownCount ? `${todayWater.totalMl} мл` : todayWater.unresolvedCount ? 'нет значения в мл' : 'нет отметок о воде'}</p>
@@ -494,7 +505,7 @@ export default function Profile() {
             </div>
             <button
               onClick={handleWater}
-              className="big-tap flex items-center gap-1 rounded-lg bg-usnee-info px-4 py-2 text-sm font-medium text-white transition-all active:scale-95"
+              className="profile-action shrink-0"
             >
               <Droplets className="h-4 w-4" /> +250 мл
             </button>
@@ -502,8 +513,10 @@ export default function Profile() {
         </div>
       </section>
 
+      </>}
+
       {/* Таймер до следующего */}
-      <section className="space-y-3">
+      <section className="profile-panel">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
           <Timer className="h-4 w-4" /> Таймер до следующего
         </h2>
@@ -530,21 +543,21 @@ export default function Profile() {
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="flex gap-4 items-center">
+              <div className="profile-steppers">
                 <div className="flex-1">
                   <label className="text-xs text-usnee-text2">Часы</label>
                   <div className="flex items-center gap-2">
-                    <button onClick={() => setTimerHours(Math.max(0, timerHours - 1))} className="big-tap rounded-lg bg-usnee-surface2 p-2 text-usnee-text"><Minus className="h-4 w-4" /></button>
+                    <button aria-label="Уменьшить часы" onClick={() => setTimerHours(Math.max(0, timerHours - 1))} className="profile-step profile-action"><Minus className="h-4 w-4" /></button>
                     <span className="w-8 text-center text-lg font-semibold text-usnee-text">{timerHours}</span>
-                    <button onClick={() => setTimerHours(timerHours + 1)} className="big-tap rounded-lg bg-usnee-surface2 p-2 text-usnee-text"><Plus className="h-4 w-4" /></button>
+                    <button aria-label="Увеличить часы" onClick={() => setTimerHours(timerHours + 1)} className="profile-step profile-action"><Plus className="h-4 w-4" /></button>
                   </div>
                 </div>
                 <div className="flex-1">
                   <label className="text-xs text-usnee-text2">Минуты</label>
                   <div className="flex items-center gap-2">
-                    <button onClick={() => setTimerMinutes(Math.max(0, timerMinutes - 15))} className="big-tap rounded-lg bg-usnee-surface2 p-2 text-usnee-text"><Minus className="h-4 w-4" /></button>
+                    <button aria-label="Уменьшить минуты" onClick={() => setTimerMinutes(Math.max(0, timerMinutes - 15))} className="profile-step profile-action"><Minus className="h-4 w-4" /></button>
                     <span className="w-8 text-center text-lg font-semibold text-usnee-text">{timerMinutes}</span>
-                    <button onClick={() => setTimerMinutes(Math.min(59, timerMinutes + 15))} className="big-tap rounded-lg bg-usnee-surface2 p-2 text-usnee-text"><Plus className="h-4 w-4" /></button>
+                    <button aria-label="Увеличить минуты" onClick={() => setTimerMinutes(Math.min(59, timerMinutes + 15))} className="profile-step profile-action"><Plus className="h-4 w-4" /></button>
                   </div>
                 </div>
               </div>
@@ -560,25 +573,25 @@ export default function Profile() {
       </section>
 
       {/* Планирование дней без */}
-      <section className="space-y-3">
+      <section className="profile-panel">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
           <Calendar className="h-4 w-4" /> Дни без записей
         </h2>
         <div className="rounded-lg bg-usnee-surface p-4">
-          <div className="grid grid-cols-7 gap-1">
+          <div className="profile-days">
             {next7Days.map((day) => {
               const isClean = cleanDays.includes(day.dayStart);
               return (
                 <button
                   key={day.dayStart}
                   onClick={() => toggleCleanDay(day.dayStart)}
-                  className={`big-tap flex flex-col items-center gap-1 rounded-lg py-2 transition-all active:scale-95 ${
-                    isClean ? 'bg-usnee-success text-usnee-bg' : 'bg-usnee-surface2 text-usnee-text'
-                  }`}
+                  aria-label={day.label}
+                  aria-pressed={isClean}
+                  className="profile-day"
                 >
-                  <span className="text-[10px] opacity-70">{day.dateStr.split(' ')[0]}</span>
-                  <span className="text-sm font-semibold">{day.dateStr.split(' ')[1]}</span>
-                  {isClean && <Check className="h-3 w-3" />}
+                  <span className="text-xs">{day.weekday}</span>
+                  <span className="font-semibold tabular-nums">{day.date}</span>
+                  {isClean && <Check size={10} className="absolute right-1 top-1" aria-hidden="true" />}
                 </button>
               );
             })}
@@ -589,6 +602,7 @@ export default function Profile() {
         </div>
       </section>
 
+      {loadStatus === 'ready' && <>
       {/* Ранг */}
       <section className="space-y-3" aria-label="Ранг">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
@@ -650,15 +664,15 @@ export default function Profile() {
       </section>
 
       {/* Ачивки */}
-      <section className="space-y-3">
+      <section className="profile-achievements space-y-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
           <Award className="h-4 w-4" /> Ачивки
         </h2>
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-usnee-surface px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-usnee-surface px-4 py-3">
           <p className="text-xs text-usnee-text2">
             Открыто {unlockedAchievements.size} из {ACHIEVEMENTS.length}
           </p>
-          <div className="h-1.5 w-24 overflow-hidden rounded-sm bg-usnee-surface2" aria-hidden="true">
+          <div className="h-1.5 w-24 max-w-full overflow-hidden rounded-sm bg-usnee-surface2" aria-hidden="true">
             <div
               className="h-full rounded-sm bg-usnee-brand transition-[width] duration-500"
               style={{ width: `${Math.round((unlockedAchievements.size / ACHIEVEMENTS.length) * 100)}%` }}
@@ -667,11 +681,11 @@ export default function Profile() {
         </div>
         {achievementGroups.map((group) => (
           <div key={group.id} className="space-y-2">
-            <h3 className="flex items-baseline justify-between pt-1 text-[11px] font-semibold uppercase tracking-wider text-usnee-text3">
+            <h3 className="flex flex-wrap items-baseline justify-between gap-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-usnee-text3">
               <span>{group.label}</span>
               <span className="num text-usnee-text2">{group.unlockedCount}/{group.items.length}</span>
             </h3>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="profile-achievement-grid grid gap-3">
               {group.items.map((ach) => {
                 const unlocked = unlockedAchievements.has(ach.id);
                 const tier = getAchievementTier(ach.id);
@@ -690,19 +704,19 @@ export default function Profile() {
                 return (
                   <div
                     key={ach.id}
-                    className={`rounded-lg p-3 transition-all ${
-                      unlocked ? 'bg-usnee-surface2' : 'bg-usnee-surface opacity-60'
+                    className={`min-w-0 rounded-lg p-3 transition-all ${
+                      unlocked ? 'bg-usnee-surface2' : 'border border-usnee-borderSubtle bg-usnee-surface'
                     }`}
                   >
                     <div className="flex items-start gap-2">
                       <AchIcon className={`mt-0.5 h-5 w-5 shrink-0 ${unlocked ? 'text-usnee-accent' : 'text-usnee-text2'}`} aria-hidden="true" />
-                      <p className={`text-sm font-semibold leading-snug ${unlocked ? 'text-usnee-text' : 'text-usnee-text2'}`}>
+                      <p className={`min-w-0 text-sm font-semibold leading-snug ${unlocked ? 'text-usnee-text' : 'text-usnee-text2'}`}>
                         {ach.name}
                       </p>
                     </div>
                     <p className="mt-1 text-xs text-usnee-text2">{ach.description}</p>
                     {unlocked ? (
-                      <div className="mt-2 flex items-center justify-between">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                         <p className="text-[10px] font-medium uppercase text-usnee-success">Разблокировано</p>
                         <div className={`flex items-center gap-1 text-xs ${tierColors[tier]}`}>
                           <Zap className="h-3 w-3" aria-hidden="true" />
@@ -710,10 +724,10 @@ export default function Profile() {
                         </div>
                       </div>
                     ) : (
-                      <div className="mt-2 flex items-center gap-1 text-xs text-usnee-text3">
+                      <div className="mt-2 flex flex-wrap items-center gap-1 text-xs text-usnee-text3">
                         <span>{tierLabels[tier]}</span>
                         <span className="text-[10px]">{tier === 'legendary' ? 'Легендарная' : tier === 'rare' ? 'Редкая' : 'Обычная'}</span>
-                        <span className="ml-auto flex items-center gap-0.5">
+                        <span className="ml-auto flex shrink-0 items-center gap-0.5">
                           <Zap className="h-3 w-3" aria-hidden="true" />
                           <span>{xp}</span>
                         </span>
@@ -747,6 +761,7 @@ export default function Profile() {
           )}
         </div>
       </section>
+      </>}
     </div>
   );
 }

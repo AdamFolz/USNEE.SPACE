@@ -18,12 +18,13 @@ import {
   Zap
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import type { ConsumptionEntry, MoodEntry, SleepEntry, Batch, WaterEntry } from '../types';
-import { getEntries, getMoods, getSleep, getWater, getBatches } from '../utils/db';
+import type { ConsumptionEntry, MoodEntry, SleepEntry, Batch, WaterEntry, FoodEntry } from '../types';
+import { getEntries, getMoods, getSleep, getWater, getBatches, getFood } from '../utils/db';
 import { startOfDay } from '../utils/date';
 import { formatCountRu, RECORD_FORMS } from '../utils/pluralize';
 import { summarizeRecordedWater } from '../domain/waterHistory';
-import { aggregateSimpleStats, cleanStreak, filterHistoricalEntriesByPeriod, type StatsPeriod } from '../domain/stats';
+import { aggregateSimpleStats, cleanStreak, type StatsPeriod } from '../domain/stats';
+import { buildObservationHistory, type ObservationLayer } from '../domain/observationHistory';
 import { evaluateUnlockedAchievements } from '../domain/achievements';
 import { countRankEligibleAchievements, daysWithEntries, rankSnapshot, regularityScore } from '../domain/ranks';
 import { RANK_ICONS, RANK_TONE } from '../constants/rankVisuals';
@@ -32,8 +33,10 @@ import { calculateXpSnapshot, getLevelName, xpForLevel } from '../domain/gamific
 import { useAppStore } from '../stores/appStore';
 import { hapticNotification } from '../integrations/telegram';
 import { trackEvent } from '../integrations/analytics';
+import { accountId } from '../integrations/account';
 import { ConfettiBurst } from '../components/ConfettiBurst';
 import { InsightsPanel } from '../components/insights/InsightsPanel';
+import { ObservationHistory } from '../components/insights/ObservationHistory';
 import { Button, Surface, TopBar } from '../components/ui';
 
 const totalAchievements = ACHIEVEMENTS.length;
@@ -50,10 +53,19 @@ export function Progress() {
   const [moods, setMoods] = useState<MoodEntry[]>([]);
   const [sleep, setSleep] = useState<SleepEntry[]>([]);
   const [water, setWater] = useState<WaterEntry[]>([]);
+  const [food, setFood] = useState<FoodEntry[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
   const [failedReads, setFailedReads] = useState<string[]>([]);
+  const coreFailed = failedReads.some(label => label !== 'Еда');
+  const unavailable: ObservationLayer[] = [];
+  if (failedReads.includes('Журнал')) unavailable.push('journal', 'notes');
+  if (failedReads.includes('Самочувствие')) unavailable.push('mood');
+  if (failedReads.includes('Сон')) unavailable.push('sleep');
+  if (failedReads.includes('Вода')) unavailable.push('water');
+  if (failedReads.includes('Еда')) unavailable.push('food');
   const [reload, setReload] = useState(0);
+  const [readVersion, setReadVersion] = useState(0);
   const [period, setPeriod] = useState<StatsPeriod>('7d');
   const emergencyContact = useAppStore((state) => state.settings.emergencyContact);
 
@@ -63,16 +75,18 @@ export function Progress() {
     const load = async () => {
       const current = ++request;
       setLoading(true);
-      const [e, m, s, w, b] = await Promise.allSettled([getEntries(), getMoods(), getSleep(), getWater(), getBatches()]);
+      const [e, m, s, w, b, f] = await Promise.allSettled([getEntries(), getMoods(), getSleep(), getWater(), getBatches(), getFood()]);
       if (current !== request) return;
-      const results = [e, m, s, w, b];
-      const labels = ['Журнал', 'Самочувствие', 'Сон', 'Вода', 'Партии'];
+      const results = [e, m, s, w, b, f];
+      const labels = ['Журнал', 'Самочувствие', 'Сон', 'Вода', 'Партии', 'Еда'];
       setFailedReads(labels.filter((_, i) => results[i].status === 'rejected'));
       setEntries(e.status === 'fulfilled' ? e.value : []);
       setMoods(m.status === 'fulfilled' ? m.value : []);
       setSleep(s.status === 'fulfilled' ? s.value : []);
       setWater(w.status === 'fulfilled' ? w.value : []);
       setBatches(b.status === 'fulfilled' ? b.value : []);
+      setFood(f.status === 'fulfilled' ? f.value : []);
+      setReadVersion(value => value + 1);
       setLoading(false);
     };
     void load();
@@ -90,12 +104,19 @@ export function Progress() {
     return day.getTime();
   });
 
-  const periodEntries = useMemo(() => filterHistoricalEntriesByPeriod(entries, period), [entries, period]);
+  const now = Date.now();
+  const observationInput = useMemo(() => ({ entries, moods, sleep, water, food }), [entries, moods, sleep, water, food]);
+  const journalHistory = useMemo(() => buildObservationHistory(observationInput, period, 'journal', now), [observationInput, period, now]);
+  const periodEntries = useMemo(() => {
+    if (journalHistory.status !== 'ok') return [];
+    const ids = new Set(journalHistory.days.flatMap(day => day.sources.map(source => source.id)));
+    const selected = entries.filter(entry => ids.has(entry.id)).sort((a, b) => a.updatedAt - b.updatedAt);
+    return [...new Map(selected.map(entry => [entry.id, entry])).values()];
+  }, [entries, journalHistory]);
   const simpleStats = useMemo(() => aggregateSimpleStats(periodEntries), [periodEntries]);
 
   const activeDays = useMemo(() => new Set(entries.map((entry) => startOfDay(entry.timestamp))), [entries]);
   const cleanDays = useMemo(() => cleanStreak(entries, Date.now()), [entries]);
-  const now = Date.now();
   const moodCount = moods.filter((item) => item.timestamp >= last7[0] && item.timestamp <= now).length;
   const sleepMinutes = sleep.filter((item) => Number.isFinite(item.duration) && item.duration! > 0 && item.endTime && item.endTime >= last7[0] && item.endTime <= now)
     .reduce((sum, item) => sum + (item.duration || 0), 0) / 60_000;
@@ -137,13 +158,13 @@ export function Progress() {
   const prevLevelRef = useRef(xpSnapshot.level);
   const [celebrate, setCelebrate] = useState(0);
   useEffect(() => {
-    if (loading || failedReads.length) return;
+    if (loading || coreFailed) return;
     if (xpSnapshot.level > prevLevelRef.current && prevLevelRef.current > 0) {
       setCelebrate((c) => c + 1);
       hapticNotification('success');
     }
     prevLevelRef.current = xpSnapshot.level;
-  }, [xpSnapshot.level, loading, failedReads.length]);
+  }, [xpSnapshot.level, loading, coreFailed]);
 
   const cards = [
     { icon: CalendarCheck, label: 'Дни без записей', value: cleanDays, suffix: 'подряд', tone: 'text-usnee-success' },
@@ -165,22 +186,84 @@ export function Progress() {
     { label: 'Ачивки', value: xpSnapshot.breakdown.achievementsXp }
   ].filter((row) => row.value > 0);
 
+  const summary = (
+    <section className="space-y-3" aria-labelledby="progress-summary">
+      <h2 id="progress-summary" className="flex items-center gap-2 text-title-md">
+        <BarChart3 className="h-4 w-4 text-usnee-accent" aria-hidden="true" />Сводка
+      </h2>
+      <div className="flex rounded-full border border-usnee-border bg-usnee-surface2 p-0.5" role="group" aria-label="Период статистики">
+        {periods.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={period === item.id}
+            onClick={() => setPeriod(item.id)}
+            className={`min-h-11 flex-1 rounded-full px-3 text-caption font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${period === item.id ? 'bg-usnee-brand text-white' : 'text-usnee-text2'}`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <ObservationHistory key={(accountId() ?? 'local') + ':' + readVersion} input={observationInput} period={period} now={now} unavailable={unavailable}
+              onRetry={coreFailed ? undefined : () => setReload(value => value + 1)} />
+      {failedReads.includes('Журнал') || journalHistory.status !== 'ok' ? null : !entries.length ? (
+        <Surface className="p-6 text-center">
+          <AlertCircle className="mx-auto h-6 w-6 text-usnee-text3" aria-hidden="true" />
+          <p className="mt-2 text-caption text-usnee-text3">Журнал</p>
+          <p className="mt-2 text-body-sm text-usnee-text2">Недостаточно данных. Добавь первую запись.</p>
+          <Button variant="secondary" className="mt-4 w-full" onClick={() => navigate('/add')}>
+            Новая запись
+            <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
+          </Button>
+        </Surface>
+      ) : !periodEntries.length ? (
+        <Surface className="p-6 text-center">
+          <CalendarDays className="mx-auto h-6 w-6 text-usnee-text3" aria-hidden="true" />
+          <p className="mt-2 text-caption text-usnee-text3">Журнал</p>
+          <p className="mt-2 text-body-sm text-usnee-text2">За выбранный период записей нет.</p>
+          <Button variant="secondary" className="mt-4 w-full" onClick={() => setPeriod('all')}>
+            Показать всё время
+            <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
+          </Button>
+        </Surface>
+      ) : (
+        <>
+          <section className="space-y-1.5" aria-labelledby="progress-substances">
+            <h3 id="progress-substances" className="text-caption uppercase text-usnee-text3">По веществам</h3>
+            <p className="text-caption text-usnee-text3">Исходные записи выбранного периода, без пробных исключений.</p>
+            <Surface className="divide-y divide-usnee-borderSubtle px-4 py-1">
+              {simpleStats.bySubstance.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-3 py-2 text-body-sm">
+                  <span className="truncate">{item.label}</span>
+                  <strong className="tabular-nums">{item.count}</strong>
+                </div>
+              ))}
+            </Surface>
+          </section>
+        </>
+      )}
+    </section>
+  );
+
   return (
     <div className="space-y-5 pb-8">
       <TopBar title="Выписка" eyebrow="ЗА ПОСЛЕДНИЕ 7 ДНЕЙ" />
       {loading ? (
         <div role="status" className="h-72 animate-pulse rounded-card bg-usnee-surface motion-reduce:animate-none" />
-      ) : failedReads.length ? (
+      ) : coreFailed ? (
+        <>
         <Surface className="space-y-3 p-4">
           <div role="alert">
             <p className="text-body-sm font-bold">Не удалось прочитать все данные</p>
-            <p className="text-caption text-usnee-text2">Недоступно: {failedReads.join(', ')}. Общая сводка скрыта до успешного чтения.</p>
+            <p className="text-caption text-usnee-text2">Недоступно: {failedReads.join(', ')}. Общие показатели скрыты до успешного чтения. Доступные источники — ниже.</p>
           </div>
           {!failedReads.includes('Самочувствие') && <p>Самочувствие: {moodCount} отметок</p>}
           {!failedReads.includes('Сон') && <p>Сон: {sleepMinutes ? Math.round(sleepMinutes / 60 * 10) / 10 + ' ч' : '—'}</p>}
           {!failedReads.includes('Вода') && <p>Вода: {waterSummary.knownCount ? waterSummary.totalMl + ' мл' : '—'}{waterSummary.unresolvedCount ? ' (есть количества без мл)' : ''}</p>}
           <Button variant="secondary" className="w-full" onClick={() => setReload((value) => value + 1)}>Повторить загрузку</Button>
         </Surface>
+        {summary}
+        </>
       ) : (
         <>
           <Surface className="relative p-4">
@@ -200,7 +283,7 @@ export function Progress() {
               </div>
               <div className="flex items-center gap-1 text-usnee-brand" key={`xp-${xpSnapshot.totalXp}`}>
                 <Zap className="h-4 w-4 animate-xp-pop" aria-hidden="true" />
-                <span className="text-body-md font-bold tabular-nums animate-count-up" key={`num-${xpSnapshot.totalXp}`}>{xpSnapshot.totalXp}</span>
+                <span className="text-body-md font-bold tabular-nums text-usnee-accent2 animate-count-up" key={`num-${xpSnapshot.totalXp}`}>{xpSnapshot.totalXp}</span>
                 <span className="text-caption text-usnee-text3">XP</span>
               </div>
             </div>
@@ -309,72 +392,7 @@ export function Progress() {
             </p>
           </Surface>
 
-          <section className="space-y-3" aria-labelledby="progress-summary">
-            <h2 id="progress-summary" className="flex items-center gap-2 text-title-md">
-              <BarChart3 className="h-4 w-4 text-usnee-accent" aria-hidden="true" />Сводка
-            </h2>
-            <div className="flex rounded-full border border-usnee-border bg-usnee-surface2 p-0.5" role="group" aria-label="Период статистики">
-              {periods.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={period === item.id}
-                  onClick={() => setPeriod(item.id)}
-                  className={`min-h-9 flex-1 rounded-full px-3 text-caption font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${period === item.id ? 'bg-usnee-brand text-white' : 'text-usnee-text2'}`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            {!entries.length ? (
-              <Surface className="p-6 text-center">
-                <AlertCircle className="mx-auto h-6 w-6 text-usnee-text3" aria-hidden="true" />
-                <p className="mt-2 text-body-sm text-usnee-text2">Недостаточно данных. Добавь первую запись.</p>
-                <Button variant="secondary" className="mt-4 w-full" onClick={() => navigate('/add')}>
-                  Новая запись
-                  <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
-                </Button>
-              </Surface>
-            ) : !periodEntries.length ? (
-              <Surface className="p-6 text-center">
-                <CalendarDays className="mx-auto h-6 w-6 text-usnee-text3" aria-hidden="true" />
-                <p className="mt-2 text-body-sm text-usnee-text2">За выбранный период записей нет.</p>
-                <Button variant="secondary" className="mt-4 w-full" onClick={() => setPeriod('all')}>
-                  Показать всё время
-                  <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
-                </Button>
-              </Surface>
-            ) : (
-              <>
-                <Surface className="flex items-baseline justify-between px-4 py-3">
-                  <span className="text-caption uppercase text-usnee-text3">Всего записей</span>
-                  <strong className="text-title-xl tabular-nums">{simpleStats.total}</strong>
-                </Surface>
-                <section className="space-y-1.5" aria-labelledby="progress-days">
-                  <h3 id="progress-days" className="text-caption uppercase text-usnee-text3">По дням</h3>
-                  <Surface className="divide-y divide-usnee-borderSubtle px-4 py-1">
-                    {simpleStats.byDay.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between gap-3 py-2 text-body-sm">
-                        <span className="truncate">{item.label}</span>
-                        <strong className="tabular-nums">{item.count}</strong>
-                      </div>
-                    ))}
-                  </Surface>
-                </section>
-                <section className="space-y-1.5" aria-labelledby="progress-substances">
-                  <h3 id="progress-substances" className="text-caption uppercase text-usnee-text3">По веществам</h3>
-                  <Surface className="divide-y divide-usnee-borderSubtle px-4 py-1">
-                    {simpleStats.bySubstance.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between gap-3 py-2 text-body-sm">
-                        <span className="truncate">{item.label}</span>
-                        <strong className="tabular-nums">{item.count}</strong>
-                      </div>
-                    ))}
-                  </Surface>
-                </section>
-              </>
-            )}
-          </section>
+          {summary}
 
           <Surface className="p-4">
             <div className="flex items-start gap-3">

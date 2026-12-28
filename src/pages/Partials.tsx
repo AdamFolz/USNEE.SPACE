@@ -1,3 +1,4 @@
+import { registerTelegramBackHandler } from '../integrations/telegram';
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getBatches, getActiveBatch, addBatch, updateBatch } from '../utils/db';
@@ -14,6 +15,7 @@ export default function Partials() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [activeBatch, setActiveBatch] = useState<Batch | undefined>(undefined);
   const [showCreate, setShowCreate] = useState(false);
+  useEffect(() => showCreate ? registerTelegramBackHandler(() => setShowCreate(false), 'screen') : undefined, [showCreate]);
   const [calcMl, setCalcMl] = useState(0.5);
 
   // Create form state

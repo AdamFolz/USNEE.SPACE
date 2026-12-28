@@ -1,11 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConsumptionEntry } from '../../types';
 import type { QuickRecordDraft } from '../../domain/record';
 import { prepareRecordCommand, persistPreparedRecord } from '../../services/recordPersistence';
 import { QuickRecordScreen } from './QuickRecordScreen';
+
+import { AppShell } from '../AppShell';
+import { clearFormDraft } from '../../pwa/draftStore';
+vi.mock('../PanicButton', () => ({ PanicButton: () => null }));
+vi.mock('../SosButton', () => ({ SosButton: () => null }));
 
 const baseDraft: QuickRecordDraft = {
   substanceId: 'meph',
@@ -79,6 +84,44 @@ beforeEach(() => {
 });
 
 describe('QuickRecordScreen one-tap save', () => {
+  it('returns to the originating screen without posting a neutral draft, and restores it on re-entry', async () => {
+    clearFormDraft('quick-record');
+    try {
+      render(<MemoryRouter initialEntries={['/settings']}><AppShell><Routes>
+        <Route path="/settings" element={<Link to="/add">Открыть форму</Link>} />
+        <Route path="/add" element={<QuickRecordScreen />} />
+      </Routes></AppShell></MemoryRouter>);
+      fireEvent.click(screen.getByText('Открыть форму'));
+      fireEvent.change(await screen.findByLabelText('Заметка'), { target: { value: 'Нейтральный черновик' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Остаться' }));
+      expect(screen.getByLabelText('Заметка')).toHaveValue('Нейтральный черновик');
+      fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
+      fireEvent.click(await screen.findByText('Открыть форму'));
+      expect(await screen.findByLabelText('Заметка')).toHaveValue('Нейтральный черновик');
+      expect(mockedPersist).not.toHaveBeenCalled();
+    } finally { clearFormDraft('quick-record'); }
+  });
+  it('exposes bulk entry as a link and keeps manual amount in the selected unit without writing a record', async () => {
+    clearFormDraft('quick-record');
+    try {
+      render(<MemoryRouter><QuickRecordScreen /></MemoryRouter>);
+      expect(screen.getByRole('link', { name: 'Пачкой' })).toHaveAttribute('href', '/add/bulk');
+      const field = screen.getByRole('textbox', { name: 'Количество' });
+      expect(field).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByRole('group', { name: 'Единица' })).toContainElement(screen.getByRole('button', { name: 'мл' }));
+      await userEvent.type(field, '1');
+      expect(field).toHaveValue('1');
+      await userEvent.click(screen.getByRole('button', { name: 'мг' }));
+      expect(field).toHaveValue('');
+      expect(field).toHaveAccessibleDescription('Единица: мг');
+      expect(screen.getByRole('button', { name: 'мг' })).toHaveAttribute('aria-pressed', 'true');
+      expect(mockedPersist).not.toHaveBeenCalled();
+    } finally { clearFormDraft('quick-record'); }
+  });
+
   it('switches the recording zones with the injection route', async () => {
     render(<MemoryRouter><QuickRecordScreen /></MemoryRouter>);
     await userEvent.click(screen.getByRole('button', { name: 'Карта мест' }));

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getEntries, getEntrySyncRecords, getBatches, getInjectionSites, updateEntryDetailsTransaction } from '../utils/db';
 import { reverseEntryById } from '../services/entryActions';
 import { History } from './History';
+import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../utils/db', () => ({ getEntries: vi.fn(), getEntrySyncRecords: vi.fn(), getBatches: vi.fn(), getInjectionSites: vi.fn(), updateEntryDetailsTransaction: vi.fn() }));
 vi.mock('../services/entryActions', () => ({ reverseEntryById: vi.fn() }));
@@ -100,5 +101,139 @@ describe('History', () => {
     await user.click(screen.getByRole('button', { name: /Все записи 4/ }));
     expect(screen.getAllByRole('button', { name: /Открыть запись/ })).toHaveLength(4);
     expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('P13 review: local retrospective text search', () => {
+  const demo = { ...base, substanceId: 'demo', methodId: 'demo', methodName: 'Демо-запись', dose: 0, doseUnit: '—' };
+  const labels = () => screen.queryAllByRole('button', { name: /Открыть запись/ }).map(b => b.getAttribute('aria-label'));
+  beforeEach(() => {
+    mockedSites.mockResolvedValue([
+      { id: 'a', zoneId: 'upper-arms', label:'Демо A', createdAt: 1, updatedAt: 1 },
+      { id: 'b', zoneId: 'forearms', label:'Демо B', createdAt: 1, updatedAt: 1 }
+    ]);
+    mockedEntries.mockResolvedValue([
+      { ...demo, id:'a', siteId:'a', timestamp:new Date(2026,0,1).getTime(), substanceName:'Личная метка Север', notes:'Первая строка' },
+      { ...demo, id:'b', siteId:'b', timestamp:new Date(2026,11,1).getTime(), substanceName:'Личная метка Севера', notes:'Вторая строка' },
+      { ...demo, id:'c', siteId:'a', timestamp:new Date(2026,11,1).getTime(), substanceName:'Личная метка Вечер', notes:'Синтетическое слово Ландыш' },
+    ]);
+  });
+  async function openSearch() {
+    await userEvent.click(await screen.findByRole('button', {name:'Поиск по журналу'}));
+    return screen.getByRole('textbox',{name:'Поиск по журналу'});
+  }
+
+  it('finds partial case-insensitive names across dates, opens stable record and keeps the query', async () => {
+    render(<MemoryRouter><History /></MemoryRouter>);
+    const input = await openSearch();
+    fireEvent.change(input, {target:{value:'  СЕВЕР '}});
+    expect(labels()).toEqual(['Открыть запись: Личная метка Севера','Открыть запись: Личная метка Север']);
+    expect(screen.getByText('Найдено: 2 из 3')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Открыть запись: Личная метка Севера'}));
+    expect(screen.getByRole('dialog',{name:'Запись'})).toHaveTextContent('Вторая строка');
+    expect(screen.getByRole('dialog',{name:'Запись'})).not.toHaveTextContent('Первая строка');
+    fireEvent.keyDown(document,{key:'Escape'});
+    expect(input).toHaveValue('  СЕВЕР ');
+    expect(mockedUpdate).not.toHaveBeenCalled();
+    expect(mockedReverse).not.toHaveBeenCalled();
+  });
+
+  it('does not search notes unless explicitly enabled, distinguishes no matches and reset', async () => {
+    render(<MemoryRouter><History /></MemoryRouter>);
+    const input = await openSearch();
+    fireEvent.change(input,{target:{value:'ландыш'}});
+    expect(screen.getByText('Ничего не найдено')).toBeInTheDocument();
+    expect(screen.queryByText('Пока пусто')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox',{name:'Искать и в заметках'}));
+    expect(labels()).toEqual(['Открыть запись: Личная метка Вечер']);
+    await userEvent.click(screen.getByRole('checkbox',{name:'Искать и в заметках'}));
+    expect(labels()).toEqual([]);
+    await userEvent.click(screen.getByRole('button',{name:'Очистить запрос'}));
+    expect(labels()).toHaveLength(3);
+  });
+
+  it('intersects the original map filter; clearing and closing search preserve the zone and erase query/opt-in', async () => {
+    render(<MemoryRouter><History /></MemoryRouter>);
+    const zone = await screen.findByRole('button',{name:/плечи 2 записи/});
+    await userEvent.click(zone);
+    let input = await openSearch();
+    fireEvent.change(input,{target:{value:'север'}});
+    expect(labels()).toEqual(['Открыть запись: Личная метка Север']);
+    await userEvent.click(screen.getByRole('checkbox',{name:'Искать и в заметках'}));
+    await userEvent.click(screen.getByRole('button',{name:'Закрыть поиск'}));
+    expect(zone).toHaveAttribute('aria-pressed','true');
+    expect(labels()).toHaveLength(2);
+    input = await openSearch();
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('checkbox',{name:'Искать и в заметках'})).not.toBeChecked();
+  });
+
+  it('clears private query and note permission on hidden and remount', async () => {
+    const {unmount} = render(<MemoryRouter><History /></MemoryRouter>);
+    let input = await openSearch();
+    fireEvent.change(input,{target:{value:'ландыш'}});
+    await userEvent.click(screen.getByRole('checkbox',{name:'Искать и в заметках'}));
+    const hidden = vi.spyOn(document,'hidden','get').mockReturnValue(true);
+    fireEvent(document,new Event('visibilitychange'));
+    hidden.mockRestore();
+    input = await openSearch();
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('checkbox',{name:'Искать и в заметках'})).not.toBeChecked();
+    fireEvent.change(input,{target:{value:'Север'}});
+    unmount();
+    render(<MemoryRouter><History /></MemoryRouter>);
+    expect(await openSearch()).toHaveValue('');
+  });
+
+  it('keeps the existing empty journal, with no misleading search result', async () => {
+    mockedEntries.mockResolvedValue([]);
+    render(<MemoryRouter><History /></MemoryRouter>);
+    expect(await screen.findByText('Пока пусто')).toBeInTheDocument();
+    expect(screen.queryByText('Ничего не найдено')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Поиск по журналу'})).not.toBeInTheDocument();
+  });
+});
+
+describe('History read failure and retry', () => {
+  const demo = { ...base, id: 'demo', substanceId: 'demo', substanceName: 'Пример', timestamp: 100, dose: 0, doseUnit: '—', methodId: 'demo', methodName: 'Демо' };
+  const errorText = 'Не удалось прочитать локальную историю';
+
+  it('does not present a SecurityError as an empty journal, and retries safely', async () => {
+    mockedEntries.mockResolvedValue([demo]);
+    mockedEntries.mockRejectedValueOnce(new DOMException('synthetic', 'SecurityError'));
+    mockedEntries.mockRejectedValueOnce(new DOMException('synthetic', 'SecurityError'));
+    render(<MemoryRouter><History /></MemoryRouter>);
+    expect(await screen.findByText(errorText)).toBeInTheDocument();
+    expect(screen.getByText('Данные недоступны')).toBeInTheDocument();
+    expect(screen.queryByText('0 записей')).not.toBeInTheDocument();
+    expect(screen.queryByText('Пока пусто')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Сделать запись' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+    expect(await screen.findByText(errorText)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+    expect(await screen.findByRole('button', { name: 'Открыть запись: Пример' })).toBeInTheDocument();
+    expect(screen.queryByText(errorText)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Повторить загрузку' })).not.toBeInTheDocument();
+    expect(mockedUpdate).not.toHaveBeenCalled();
+    expect(mockedReverse).not.toHaveBeenCalled();
+  });
+
+  it('withholds stale counts on a failed refresh, then distinguishes confirmed empty history', async () => {
+    mockedEntries.mockResolvedValue([demo]);
+    render(<MemoryRouter><History /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Открыть запись: Пример' })).toBeInTheDocument();
+    mockedSites.mockRejectedValueOnce(new DOMException('synthetic', 'SecurityError'));
+    fireEvent(window, new Event('usnee:sync-changed'));
+    expect(await screen.findByText(errorText)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Открыть запись: Пример' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Карта мест' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Пока пусто')).not.toBeInTheDocument();
+    mockedEntries.mockResolvedValue([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+    expect(await screen.findByText('Пока пусто')).toBeInTheDocument();
+    expect(screen.queryByText(errorText)).not.toBeInTheDocument();
+    expect(screen.queryByText('Данные недоступны')).not.toBeInTheDocument();
+    expect(mockedUpdate).not.toHaveBeenCalled();
+    expect(mockedReverse).not.toHaveBeenCalled();
   });
 });

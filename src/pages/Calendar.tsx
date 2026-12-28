@@ -1,3 +1,4 @@
+import { registerTelegramBackHandler } from '../integrations/telegram';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   format,
@@ -48,6 +49,7 @@ function Calendar() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+  useEffect(() => selectedDay ? registerTelegramBackHandler(() => setSelectedDay(null)) : undefined, [selectedDay]);
   const loadRequest = useRef(0);
   const invalidateLoad = useCallback(() => { loadRequest.current++; }, []);
 

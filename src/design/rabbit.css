@@ -118,18 +118,19 @@
 :is([data-theme="rabbit"],[data-theme="aurora"]) .bg-usnee-surface.rounded-xl { border: 1px solid var(--color-border-subtle); border-radius: var(--radius-card); }
 
 nav .diary-tabs {
-  padding-inline: 2px 50px;
+  padding-inline: 2px;
 }
 .diary-tabs a { padding-inline: 0; }
 .diary-tabs a > span:last-child { letter-spacing: 0; font-size: clamp(9px, 2.65vw, 11px); }
-.diary-tabs a > span.bg-usnee-brand { width: 48px; height: 48px; top: -7px; }
-.app-shell .sos-trigger {
+.diary-tabs a > span.bg-usnee-brand { width: 40px; height: 40px; top: 1px; }
+.diary-tabs .sos-trigger {
+  position: relative;
+  inset: auto;
+  place-self: center;
   width: 44px;
   height: 48px;
-  bottom: calc(1.5rem + var(--safe-area-bottom));
-  right: max(calc(1.125rem + var(--safe-area-right)), calc(50% - 250px + (var(--safe-area-right) - var(--safe-area-left)) / 2));
   border-radius: 16px;
-  z-index: 41;
+  z-index: 1;
   background: rgb(var(--color-danger-rgb) / 13%);
 }
 :root .app-shell .sos-trigger { color: var(--color-danger); }
