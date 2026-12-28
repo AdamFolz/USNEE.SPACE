@@ -8,7 +8,7 @@
  * приписка о стране обязательна.
  */
 
-export const APP_URL = 'https://usnee.space';
+export const APP_URL = 'https://usnee.space/app/';
 /** Значение для BotFather /setdomain — отдельного метода Bot API нет, только ручное действие. */
 export const DOMAIN = 'usnee.space';
 export const TEXT_LIMIT = 4096;
@@ -62,7 +62,7 @@ export function messageFor(command, options = {}) {
           'нажатия.\n' +
           '4. Платежи внутри Telegram — только Telegram Stars; возврат оформляет Telegram.\n' +
           '5. Возраст — 18+.\n\n' + DISCLAIMER + '\n\n' +
-          `Полный текст: ${appUrl}/terms · политика: ${appUrl}/privacy`,
+          `Полный текст: ${new URL('/terms/', appUrl).href} · политика: ${new URL('/privacy/', appUrl).href}`,
       };
     case 'settings':
       return withButton(

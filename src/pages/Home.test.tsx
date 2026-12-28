@@ -12,7 +12,7 @@ const homeState = vi.hoisted(() => ({
   data: {} as any,
   transport: false,
   snapshot: { entryIds: [] as string[], records: [] as unknown[], operations: [] as unknown[] },
-  store: { timers: [], refreshEntries: vi.fn(), setLastRecordContext: vi.fn(), settings: { syncConsent: false, syncReconciled: false } }
+  store: { timers: [], updateSettings: vi.fn(), refreshEntries: vi.fn(), setLastRecordContext: vi.fn(), settings: { syncConsent: false, syncReconciled: false } }
 }));
 
 vi.mock('../hooks/useOnlineStatus', () => ({ useOnlineStatus: () => homeState.online }));
@@ -81,6 +81,12 @@ beforeEach(() => {
 });
 
 describe('Home', () => {
+  it('does not overlay the diary with a storage persistence advisory', () => {
+    Object.assign(homeState.store.settings, { storagePersistDenied: true, storagePersistNoticeDismissed: false });
+    renderHome();
+    expect(screen.queryByText(/может освободить место за счёт дневника|может выгрузить данные дневника/i)).not.toBeInTheDocument();
+  });
+
   it('shows server-confirmed entry status only after reading an actual acknowledgement', async () => {
     homeState.transport = true;
     homeState.store.settings = { syncConsent: true, syncReconciled: true };

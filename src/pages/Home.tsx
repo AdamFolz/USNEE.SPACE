@@ -26,7 +26,6 @@ import { useAppStore } from '../stores/appStore';
 import { prepareRecordCommand, persistPreparedRecord } from '../services/recordPersistence';
 import { trackEvent } from '../integrations/analytics';
 import { adaptLegacyBatch } from '../utils/batchPresentation';
-import { isLikelyIOS } from '../utils/storagePersist';
 import { ImportFromFile } from '../components/ImportFromFile';
 import { daysSinceLastBackup } from '../utils/backup';
 
@@ -34,32 +33,6 @@ function getSubstanceName(id?: string): string {
   if (!id) return 'Неизвестное вещество';
   return SUBSTANCES.find((substance) => substance.id === id)?.name ?? 'Свой вариант';
 }
-
-/** iOS часто отклоняет persist(): предлагаем экспорт важных данных. */
-function PersistDenialNotice() {
-  const denied = useAppStore((state) => state.settings?.storagePersistDenied);
-  const dismissed = useAppStore((state) => state.settings?.storagePersistNoticeDismissed);
-  const updateSettings = useAppStore((state) => state.updateSettings);
-  if (!denied || dismissed || !updateSettings) return null;
-  const ios = isLikelyIOS();
-  return (
-    <InlineNotice tone="pending" title={ios ? 'iPhone может выгрузить данные дневника' : 'Браузер может освободить место за счёт дневника'}>
-      <p>
-        {ios
-          ? 'iOS редко держит данные сайта постоянно. Раз в месяц делай экспорт: Настройки → Экспорт данных.'
-          : 'Хранилищу отказано в защите от автоочистки. Сделай резервную копию: Настройки → Экспорт данных.'}
-      </p>
-      <button
-        type="button"
-        className="mt-2 text-caption text-usnee-text3 underline"
-        onClick={() => updateSettings({ storagePersistNoticeDismissed: true })}
-      >
-        Понятно, не показывать
-      </button>
-    </InlineNotice>
-  );
-}
-
 
 /** Экспорт — единственный бэкап: напоминаем, когда копия старше двух недель. */
 function BackupAgeNotice() {
@@ -225,7 +198,6 @@ export default function Home() {
           Доступные сведения продолжают отображаться. Можно повторить загрузку.
         </InlineNotice>
       )}
-      <PersistDenialNotice />
       <BackupAgeNotice />
 
       {(data.activeBatch || data.errors.batch || batchPresentation?.ok === false) && (

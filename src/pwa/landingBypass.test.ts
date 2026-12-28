@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isLandingPath } from './landingBypass';
+import alias from '../../scripts/pages/landing-redirect.html?raw';
 
-describe('landing must not be the Mini App', () => {
-  it('treats /landing URLs as the visiting card, not the app', () => {
-    expect(isLandingPath('/landing/')).toBe(true);
-    expect(isLandingPath('/landing')).toBe(true);
-    expect(isLandingPath('/')).toBe(false);
-    expect(isLandingPath('/learn')).toBe(false);
+describe('public website entry points', () => {
+  it('sends the existing overview URL to the root, not to the app', () => {
+    expect(alias).toContain("location.replace('/' + location.search + location.hash)");
+    expect(alias).toContain('href="https://usnee.space/"');
+    expect(alias).not.toContain('telegram-web-app.js');
   });
 });

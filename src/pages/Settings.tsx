@@ -28,7 +28,8 @@ import {
   Phone
 } from 'lucide-react';
 import { BookOpen } from 'lucide-react';
-import { Button, Surface } from '../components/ui';
+import { Button, InlineNotice, Surface } from '../components/ui';
+import { isLikelyIOS } from '../utils/storagePersist';
 import { DEFAULT_EMERGENCY_NUMBER, EMERGENCY_NUMBER_REGION_NOTE_RU } from '../contracts/safety';
 
 export default function Settings() {
@@ -643,6 +644,18 @@ export default function Settings() {
             </div>
           )}
 
+          {settings.storagePersistDenied && !settings.storagePersistNoticeDismissed && (
+            <InlineNotice tone="pending" title={isLikelyIOS() ? 'iPhone может выгрузить данные дневника' : 'Браузер может освободить место за счёт дневника'}>
+              <p>Постоянное хранение не гарантировано. Сохрани отдельную копию кнопкой «Экспорт данных» ниже.</p>
+              <button
+                type="button"
+                className="mt-2 text-caption text-usnee-text3 underline"
+                onClick={() => updateSettings({ storagePersistNoticeDismissed: true })}
+              >
+                Понятно, не показывать
+              </button>
+            </InlineNotice>
+          )}
           <button
             onClick={handleExport}
             disabled={exporting}
@@ -756,7 +769,7 @@ export default function Settings() {
           </div>
           <DiaryRoadmap />
           <a
-            href="/landing/"
+            href="/landing/#intro"
             target="_blank"
             rel="noopener noreferrer"
             className="big-tap flex w-full items-center justify-between rounded-lg bg-usnee-surface2 px-3 py-2 text-sm text-usnee-text transition-all active:scale-95"

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,8 @@ import { encryptData } from '../utils/crypto';
 import { buildBackupExport, markBackupExportStarted } from '../utils/backup';
 import Settings from './Settings';
 
-const { getEntries, createObjectURL } = vi.hoisted(() => ({
+const { getEntries, createObjectURL, persistNotice } = vi.hoisted(() => ({
+  persistNotice: { denied: false, dismissed: false, update: vi.fn() },
   getEntries: vi.fn(),
   createObjectURL: vi.fn((..._args: unknown[]): string => 'blob:mock')
 }));
@@ -46,12 +47,33 @@ vi.mock('../utils/crypto', () => ({
 vi.mock('../stores/appStore', () => ({
   useAppStore: (selector: (state: unknown) => unknown) =>
     selector({
-      settings: { pinHash: undefined, dailyLimit: undefined, limitSubstance: undefined, onboardingCompleted: true },
-      updateSettings: vi.fn(),
+      settings: { pinHash: undefined, dailyLimit: undefined, limitSubstance: undefined, onboardingCompleted: true,
+        storagePersistDenied: persistNotice.denied, storagePersistNoticeDismissed: persistNotice.dismissed },
+      updateSettings: persistNotice.update,
       refreshEntries: vi.fn(async () => undefined),
       todayCount: 0
     })
 }));
+
+describe('storage advice next to export', () => {
+  afterEach(() => {
+    persistNotice.denied = false; persistNotice.dismissed = false; persistNotice.update.mockClear();
+  });
+  it('shows a real refusal next to export; dismissal only hides the advisory', () => {
+    persistNotice.denied = true;
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    const warning = screen.getByText('Браузер может освободить место за счёт дневника');
+    expect(warning.closest('section')).toContainElement(screen.getByRole('button', { name: 'Экспорт данных' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Понятно, не показывать' }));
+    expect(persistNotice.update).toHaveBeenCalledWith({ storagePersistNoticeDismissed: true });
+  });
+  it.each([[false, false], [true, true]])('no warning for denied=%s, dismissed=%s', (denied, dismissed) => {
+    persistNotice.denied = denied; persistNotice.dismissed = dismissed;
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    expect(screen.queryByText('Браузер может освободить место за счёт дневника')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Экспорт данных' })).toBeEnabled();
+  });
+});
 
 function blobText(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
