@@ -75,6 +75,46 @@ describe('storage advice next to export', () => {
   });
 });
 
+describe('Settings accessible labels and current controls', () => {
+  afterEach(() => persistNotice.update.mockClear());
+
+  it('associates the visible labels with the existing form controls', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    const inputs = [
+      ['ПАВ для лимита', screen.getByRole('combobox', { name: 'ПАВ для лимита' })],
+      ['Лимит записей в день', screen.getByRole('spinbutton', { name: 'Лимит записей в день' })],
+      ['Телефон для SOS', screen.getByRole('textbox', { name: 'Телефон для SOS' })]
+    ] as const;
+    for (const [name, control] of inputs) {
+      expect(screen.getByLabelText(name)).toBe(control);
+      await user.click(screen.getByText(name, { selector: 'label' }));
+      expect(control).toHaveFocus();
+    }
+    expect(persistNotice.update).not.toHaveBeenCalled();
+  });
+
+  it('retains the SOS control and omits the removed exit shortcut instructions', () => {
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    expect(screen.getByLabelText('Телефон для SOS')).toBeInTheDocument();
+    expect(screen.getByText(/Используется в SOS-кнопке/)).toBeInTheDocument();
+    expect(screen.queryByText('Паник-кнопка')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Держи 2 секунды в правом верхнем углу/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the existing switch keyboard behavior', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    const toggle = screen.getByRole('checkbox', { name: 'Напоминать о перерыве' });
+    toggle.focus();
+    expect(toggle).not.toBeChecked();
+    await user.keyboard(' ');
+    expect(persistNotice.update).toHaveBeenCalledTimes(1);
+    expect(persistNotice.update).toHaveBeenCalledWith({ reminderBreak: true });
+  });
+});
+
+
 function blobText(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();

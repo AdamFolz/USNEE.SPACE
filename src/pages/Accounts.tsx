@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ArchiveRestore, HardDriveDownload, Plus, Trash2, UserRound } from 'lucide-react';
 import { Button, InlineNotice, Surface, TopBar } from '../components/ui';
 import { useAppStore } from '../stores/appStore';
@@ -17,7 +16,6 @@ import { formatStamp, isEmptySnapshot, snapshotSummary, validateAccountName } fr
 import { createUuid } from '../utils/ids';
 
 export default function Accounts() {
-  const navigate = useNavigate();
   const settings = useAppStore((state) => state.settings);
   const updateSettings = useAppStore((state) => state.updateSettings);
   const [accounts, setAccounts] = useState<LocalAccount[]>([]);
@@ -110,7 +108,7 @@ export default function Accounts() {
 
   return (
     <div className="space-y-5 pb-8">
-      <TopBar title="Локальные копии" eyebrow="ПО ЖЕЛАНИЮ" onBack={() => navigate('/settings')} />
+      <TopBar title="Локальные копии" eyebrow="ПО ЖЕЛАНИЮ" />
 
       <InlineNotice tone="info" title="Копии на устройстве">
         Папки хранят снимки дневника только на этом устройстве. Переключение папки не меняет аккаунт Telegram.

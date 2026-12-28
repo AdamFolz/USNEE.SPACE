@@ -8,6 +8,7 @@ import { persistPreparedRecord } from '../services/recordPersistence';
 import Home from './Home';
 
 const homeState = vi.hoisted(() => ({
+  profile: '',
   online: true,
   data: {} as any,
   transport: false,
@@ -15,6 +16,10 @@ const homeState = vi.hoisted(() => ({
   store: { timers: [], updateSettings: vi.fn(), refreshEntries: vi.fn(), setLastRecordContext: vi.fn(), settings: { syncConsent: false, syncReconciled: false } }
 }));
 
+vi.mock('../integrations/account', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../integrations/account')>();
+  return { ...actual, accountKey: (key: string) => homeState.profile ? `tg:${homeState.profile}:${key}` : actual.accountKey(key) };
+});
 vi.mock('../hooks/useOnlineStatus', () => ({ useOnlineStatus: () => homeState.online }));
 vi.mock('../hooks/useHomeData', () => ({ useHomeData: () => homeState.data }));
 vi.mock('../stores/appStore', () => ({ useAppStore: (selector: (state: typeof homeState.store) => unknown) => selector(homeState.store) }));
@@ -69,6 +74,10 @@ function renderHome() {
 }
 
 beforeEach(() => {
+  homeState.profile = '';
+  for (const prefix of ['', 'tg:111:', 'tg:222:']) localStorage.removeItem(prefix + 'usnee-home-week-summary-hidden-v1');
+  localStorage.removeItem('usnee-last-backup-at');
+  localStorage.removeItem('usnee-backup-banner-dismissed');
   homeState.online = true;
   homeState.transport = false;
   homeState.store.settings = { syncConsent: false, syncReconciled: false };
@@ -223,5 +232,113 @@ describe('Home', () => {
     renderHome();
     expect(screen.getByText('Мефедрон')).toBeInTheDocument();
     expect(screen.queryByText('Журнал не читается')).not.toBeInTheDocument();
+  });
+});
+
+describe('P14: local home overview preference', () => {
+  const preference = 'usnee-home-week-summary-hidden-v1';
+
+  async function openOverview() {
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: 'Настроить состав обзора' });
+    button.focus();
+    await user.keyboard('{Enter}');
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    const checkbox = screen.getByRole('checkbox', { name: 'Показывать сводку' });
+    return { user, checkbox };
+  }
+
+  it('hides and restores only the summary by keyboard, retains records and saves after remount', async () => {
+    const { unmount } = renderHome();
+    const { user, checkbox } = await openOverview();
+    expect(checkbox).toBeChecked();
+    checkbox.focus();
+    await user.keyboard(' ');
+    expect(screen.queryByRole('heading', { name: 'Сводка' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Записать' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Экстренно' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Последняя запись:.*Открыть журнал/ })).toBeVisible();
+    expect(homeState.data.entries).toEqual([entry]);
+    expect(localStorage.getItem(preference)).toBe('1');
+    unmount();
+
+    const reopened = renderHome();
+    expect(screen.queryByRole('heading', { name: 'Сводка' })).not.toBeInTheDocument();
+    const reset = (await openOverview()).user;
+    expect(screen.getByRole('checkbox', { name: 'Показывать сводку' })).not.toBeChecked();
+    const resetButton = screen.getByRole('button', { name: 'Сбросить состав обзора' });
+    resetButton.focus();
+    await reset.keyboard('{Enter}');
+    expect(screen.getByRole('heading', { name: 'Сводка' })).toBeVisible();
+    expect(localStorage.getItem(preference)).toBeNull();
+    reopened.unmount();
+    renderHome();
+    expect(screen.getByRole('heading', { name: 'Сводка' })).toBeVisible();
+  });
+
+  it('reads and writes the preference only in the selected profile namespace', async () => {
+    homeState.profile = '111';
+    const a = renderHome();
+    const { user, checkbox } = await openOverview();
+    await user.click(checkbox);
+    expect(localStorage.getItem('tg:111:' + preference)).toBe('1');
+    expect(localStorage.getItem('tg:222:' + preference)).toBeNull();
+    expect(localStorage.getItem(preference)).toBeNull();
+    a.unmount();
+
+    homeState.profile = '222';
+    const b = renderHome();
+    expect(screen.getByRole('heading', { name: 'Сводка' })).toBeVisible();
+    b.unmount();
+    homeState.profile = '';
+    const local = renderHome();
+    expect(screen.getByRole('heading', { name: 'Сводка' })).toBeVisible();
+    local.unmount();
+    homeState.profile = '111';
+    renderHome();
+    expect(screen.queryByRole('heading', { name: 'Сводка' })).not.toBeInTheDocument();
+  });
+
+  it('defaults to visible and preserves core functions when the storage is unavailable', async () => {
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('unavailable'); });
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('unavailable'); });
+    try {
+      renderHome();
+      expect(screen.getByRole('heading', { name: 'Сводка' })).toBeVisible();
+      const { user, checkbox } = await openOverview();
+      await user.click(checkbox);
+      expect(screen.queryByRole('heading', { name: 'Сводка' })).not.toBeInTheDocument();
+      expect(screen.getByText(/Сохранять настройку не удалось/)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Записать' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Экстренно' })).toBeVisible();
+    } finally { read.mockRestore(); write.mockRestore(); }
+  });
+
+  it('keeps the previous saved preference if reset cannot be persisted and reports the failure', async () => {
+    localStorage.setItem(preference, '1');
+    const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('unavailable'); });
+    try {
+      const current = renderHome();
+      const { user } = await openOverview();
+      await user.click(screen.getByRole('button', { name: 'Сбросить состав обзора' }));
+      expect(screen.getByRole('heading', { name: 'Сводка' })).toBeVisible();
+      expect(screen.getByText(/Сохранять настройку не удалось/)).toBeVisible();
+      current.unmount();
+      renderHome();
+      expect(screen.queryByRole('heading', { name: 'Сводка' })).not.toBeInTheDocument();
+      expect(localStorage.getItem(preference)).toBe('1');
+    } finally { remove.mockRestore(); }
+  });
+
+  it('can dismiss the existing backup advisory for this screen if localStorage write fails', async () => {
+    localStorage.setItem('usnee-last-backup-at', String(Date.now() - 15 * 86_400_000));
+    renderHome();
+    const user = userEvent.setup();
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('unavailable'); });
+    try {
+      await user.click(screen.getByRole('button', { name: 'Позже' }));
+      expect(screen.queryByText(/Последняя отметка экспорта/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Экстренно' })).toBeVisible();
+    } finally { write.mockRestore(); }
   });
 });

@@ -40,11 +40,17 @@ declare global {
   }
 }
 
-const backHandlers: Array<() => void> = [];
+type BackLayer = 'route' | 'screen' | 'overlay';
+const backHandlers: Array<{ handler: () => void; layer: BackLayer }> = [];
 let attachedBackButton: TelegramBackButton | null = null;
 
-const handleTelegramBack = () => {
-  backHandlers[backHandlers.length - 1]?.();
+// Both the visible arrow and Telegram dispatch one action to the topmost layer.
+export const requestAppBack = () => {
+  for (const layer of ['overlay', 'screen', 'route'] as const) {
+    for (let i = backHandlers.length - 1; i >= 0; i--) {
+      if (backHandlers[i].layer === layer) { backHandlers[i].handler(); return; }
+    }
+  }
 };
 
 export function getTelegramWebApp(): TelegramWebApp | null {
@@ -125,14 +131,14 @@ function syncTelegramBackButton() {
   const nextButton = getTelegramWebApp()?.BackButton ?? null;
 
   if (attachedBackButton && attachedBackButton !== nextButton) {
-    attachedBackButton.offClick(handleTelegramBack);
+    attachedBackButton.offClick(requestAppBack);
     attachedBackButton.hide();
     attachedBackButton = null;
   }
 
   if (backHandlers.length === 0) {
     if (attachedBackButton) {
-      attachedBackButton.offClick(handleTelegramBack);
+      attachedBackButton.offClick(requestAppBack);
       attachedBackButton.hide();
       attachedBackButton = null;
     }
@@ -141,7 +147,7 @@ function syncTelegramBackButton() {
 
   if (!nextButton) return;
   if (attachedBackButton !== nextButton) {
-    nextButton.onClick(handleTelegramBack);
+    nextButton.onClick(requestAppBack);
     attachedBackButton = nextButton;
   }
   nextButton.show();
@@ -163,15 +169,16 @@ export function hapticSelection(): void {
 }
 
 /**
- * Registers a Telegram BackButton handler. Only the most recently registered
- * handler runs, so an open sheet takes precedence over the current route.
+ * Overlays outrank screen guards and routes regardless of React effect ordering.
+ * Within each layer, the last registration wins.
  */
-export function registerTelegramBackHandler(handler: () => void): () => void {
-  backHandlers.push(handler);
+export function registerTelegramBackHandler(handler: () => void, layer: BackLayer = 'overlay'): () => void {
+  const entry = { handler, layer };
+  backHandlers.push(entry);
   syncTelegramBackButton();
 
   return () => {
-    const index = backHandlers.lastIndexOf(handler);
+    const index = backHandlers.indexOf(entry);
     if (index >= 0) backHandlers.splice(index, 1);
     syncTelegramBackButton();
   };

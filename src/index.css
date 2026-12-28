@@ -64,8 +64,8 @@ textarea {
 }
 
 .app-shell {
-  height: var(--tg-viewport-height, 100dvh);
-  min-height: min(var(--tg-viewport-stable-height, 100dvh), 100dvh);
+  height: min(var(--tg-viewport-height, 100dvh), 100dvh);
+  padding-top: max(var(--safe-area-top), var(--content-safe-area-top));
   background: var(--color-bg-base);
 }
 

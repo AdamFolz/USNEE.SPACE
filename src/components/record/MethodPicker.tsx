@@ -1,4 +1,4 @@
-import { Flame, Pill, Syringe, Wind, type LucideIcon } from 'lucide-react';
+import { Circle, CircleDot } from 'lucide-react';
 
 export interface MethodPickerProps {
   methods: Array<{ id: string; name: string; icon: string }>;
@@ -6,28 +6,26 @@ export interface MethodPickerProps {
   onSelect: (id: string) => void;
 }
 
-const METHOD_ICONS: Record<string, LucideIcon> = { Syringe, Flame, Pill, Wind };
-
 export function MethodPicker({ methods, selectedId, onSelect }: MethodPickerProps) {
   return (
-    <div role="group" aria-label="Способ употребления" className="grid grid-cols-4 gap-2">
+    <div role="group" aria-label="Способ употребления" className="grid auto-rows-fr grid-cols-2 gap-2">
       {methods.map((method) => {
-        const Icon = METHOD_ICONS[method.icon] ?? Pill;
         const selected = method.id === selectedId;
+        const Indicator = selected ? CircleDot : Circle;
         return (
           <button
             key={method.id}
             type="button"
             aria-pressed={selected}
             onClick={() => onSelect(method.id)}
-            className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 transition-all focus-visible:ring-2 focus-visible:ring-usnee-focus ${
+            className={`grid min-h-12 min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-1.5 rounded-lg border px-2 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-usnee-focus ${
               selected
-                ? 'border-usnee-brand bg-usnee-surface2 text-usnee-text ring-2 ring-usnee-brand'
-                : 'border-usnee-border bg-usnee-surface text-usnee-text2'
+                ? 'border-usnee-brand bg-usnee-surface2 text-usnee-text ring-1 ring-usnee-brand'
+                : 'border-usnee-borderStrong bg-usnee-surface text-usnee-text2 hover:text-usnee-text'
             }`}
           >
-            <Icon className="h-5 w-5" aria-hidden="true" />
-            <span className="text-caption font-semibold leading-tight">{method.name}</span>
+            <Indicator className="h-4 w-4" aria-hidden="true" />
+            <span className="min-w-0 text-body-sm font-semibold leading-tight [overflow-wrap:anywhere]">{method.name}</span>
           </button>
         );
       })}

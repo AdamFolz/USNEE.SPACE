@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getBatches, getEntries, getMoods, getSleep, getWater } from '../utils/db';
+import { getBatches, getEntries, getMoods, getSleep, getWater, getFood } from '../utils/db';
 import { Progress } from './Progress';
 
 vi.mock('../utils/db', () => ({
@@ -10,6 +10,7 @@ vi.mock('../utils/db', () => ({
   getMoods: vi.fn(),
   getSleep: vi.fn(),
   getWater: vi.fn(),
+  getFood: vi.fn(),
   getBatches: vi.fn()
 }));
 vi.mock('../integrations/analytics', () => ({ trackEvent: vi.fn() }));
@@ -18,6 +19,7 @@ const mockedEntries = vi.mocked(getEntries);
 const mockedMoods = vi.mocked(getMoods);
 const mockedSleep = vi.mocked(getSleep);
 const mockedWater = vi.mocked(getWater);
+const mockedFood = vi.mocked(getFood);
 const mockedBatches = vi.mocked(getBatches);
 
 beforeEach(() => {
@@ -25,6 +27,7 @@ beforeEach(() => {
   mockedMoods.mockResolvedValue([]);
   mockedSleep.mockResolvedValue([]);
   mockedWater.mockResolvedValue([]);
+  mockedFood.mockResolvedValue([]);
   mockedBatches.mockResolvedValue([]);
 });
 
@@ -176,5 +179,78 @@ describe('Progress summary', () => {
     for (const banned of ['плохо', 'молодец', 'сорвал', 'трезв', 'тебе стоит', 'поможет', 'безопасн', 'NaN', 'Infinity']) {
       expect(text.toLowerCase()).not.toContain(banned.toLowerCase());
     }
+  });
+
+
+  it('uses the same calendar days for the summary, preserves original substances and clears trial on restore', async () => {
+    const current = Date.now();
+    const previousWindow = new Date(current);
+    previousWindow.setDate(previousWindow.getDate() - 7);
+    previousWindow.setHours(23, 59, 0, 0);
+    mockedEntries.mockResolvedValue([
+      { ...baseEntry, id: 'shown', substanceId: 'meph', timestamp: current },
+      { ...baseEntry, id: 'before', substanceId: 'custom', substanceName: 'PAST-WINDOW', timestamp: previousWindow.getTime() }
+    ]);
+    renderProgress();
+    const user = userEvent.setup();
+    const summary = await screen.findByRole('region', { name: 'Сводка' });
+    expect(within(summary).getByText('Мефедрон')).toBeInTheDocument();
+    expect(within(summary).queryByText('PAST-WINDOW')).not.toBeInTheDocument();
+    await user.click(within(summary).getByRole('button', { name: 'Из чего сложилось' }));
+    await user.click(within(summary).getByRole('button', { name: /^Исключить ·/ }));
+    expect(within(summary).getByText(/Пробный расчёт/)).toBeInTheDocument();
+    expect(within(summary).getByText('Мефедрон')).toBeInTheDocument();
+    fireEvent(window, new Event('usnee:restored'));
+    await screen.findByText('Мефедрон');
+    expect(screen.queryByText(/Пробный расчёт/)).not.toBeInTheDocument();
+  });
+
+  it('keeps local observation layers reachable when the journal has no entries', async () => {
+    mockedEntries.mockResolvedValue([]);
+    mockedMoods.mockResolvedValue([{ id: 'fixture-mood', timestamp: Date.now(), mood: 'neutral', intensity: 1 }]);
+    renderProgress();
+    const summary = await screen.findByRole('region', { name: 'Сводка' });
+    await userEvent.click(within(summary).getByRole('button', { name: 'Самочувствие' }));
+    expect(within(summary).getByText('1 из 7 дней с данными')).toBeInTheDocument();
+    expect(within(summary).getByText(/локальные отметки на этом устройстве/)).toBeInTheDocument();
+  });
+
+  it('keeps successfully read layers reachable when water fails and retries the failed source without false zero', async () => {
+    mockedEntries.mockResolvedValue([]);
+    mockedWater.mockRejectedValueOnce(new Error('fixture-water-read-failure'));
+    mockedFood.mockResolvedValue([{ id: 'fixture-food', timestamp: Date.now(), ate: false }]);
+    renderProgress();
+    const user = userEvent.setup();
+    const summary = await screen.findByRole('region', { name: 'Сводка' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Недоступно: Вода');
+    await user.click(within(summary).getByRole('button', { name: 'Вода' }));
+    expect(within(summary).getByText(/Источник «Вода» недоступен/)).toBeInTheDocument();
+    expect(within(summary).queryByRole('group', { name: 'Дни выбранного периода' })).not.toBeInTheDocument();
+    await user.click(within(summary).getByRole('button', { name: 'Еда' }));
+    expect(within(summary).getByText('Ел: 0 · Не ел: 1', { selector: 'p' })).toBeInTheDocument();
+    mockedWater.mockResolvedValueOnce([{ id: 'known-zero', timestamp: Date.now(), amount: 0, unit: 'мл' }]);
+    await user.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
+    const reread = await screen.findByRole('region', { name: 'Сводка' });
+    await user.click(within(reread).getByRole('button', { name: 'Вода' }));
+    expect(within(reread).getByText('1 из 7 дней со значением в мл')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('handles food-only read failure without hiding existing Progress cards and offers source retry', async () => {
+    mockedEntries.mockResolvedValue([]);
+    mockedFood.mockRejectedValueOnce(new Error('fixture-food-read-failure'));
+    renderProgress();
+    const user = userEvent.setup();
+    const summary = await screen.findByRole('region', { name: 'Сводка' });
+    expect(screen.getByRole('region', { name: 'Инсайты' })).toBeInTheDocument();
+    expect(within(summary).getByText('Не удалось прочитать: Еда.')).toBeInTheDocument();
+    await user.click(within(summary).getByRole('button', { name: 'Еда' }));
+    expect(within(summary).getByText(/Источник «Еда» недоступен/)).toBeInTheDocument();
+    mockedFood.mockResolvedValueOnce([{ id: 'fixture-food', timestamp: Date.now(), ate: true }]);
+    await user.click(within(summary).getByRole('button', { name: 'Повторить чтение источников' }));
+    const reread = await screen.findByRole('region', { name: 'Сводка' });
+    await user.click(within(reread).getByRole('button', { name: 'Еда' }));
+    expect(within(reread).getByText('Ел: 1 · Не ел: 0', { selector: 'p' })).toBeInTheDocument();
+    expect(within(reread).queryByText(/Не удалось прочитать/)).not.toBeInTheDocument();
   });
 });
