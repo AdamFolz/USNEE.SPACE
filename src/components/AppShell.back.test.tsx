@@ -116,3 +116,21 @@ it('keeps the emergency dialog in the dock without a duplicate global exit contr
   expectPage('/history');
   back(); expectPage('/');
 });
+
+// The return button must move with content, not cover the page while scrolling.
+it('keeps the in-app back control in the normal scroll flow', () => {
+  boot('/profile');
+  const backButton = screen.getByRole('button', { name: 'Назад' });
+  expect(backButton.parentElement).not.toHaveClass('sticky');
+  expect(backButton.parentElement).not.toHaveClass('fixed');
+  expect(screen.getByRole('main')).toContainElement(backButton);
+});
+
+it('starts each different route at the top instead of retaining the scroll of another screen', () => {
+  boot('/history');
+  const main = screen.getByRole('main');
+  main.scrollTop = 300;
+  fireEvent.click(screen.getByText('Открыть профиль'));
+  expectPage('/profile');
+  expect(main.scrollTop).toBe(0);
+});

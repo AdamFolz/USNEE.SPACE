@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ListPlus, Save } from 'lucide-react';
 import { useAppBack } from '../../hooks/useAppBack';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { QuickRecordDraft } from '../../domain/record';
 import { findRecentDuplicate, lastRecordContextFromEntry, parseRecordAmount, validateRecordDraft } from '../../domain/record';
 import { createInjectionSite, getSiteBoard, INJECTION_ROUTES, SITE_OPTIONS, SITE_ZONES_BY_ROUTE, type SiteBoard } from '../../domain/injectionSites';
@@ -36,8 +36,9 @@ function toLocalDateTime(timestamp: number): string {
   return new Date(timestamp - offset).toISOString().slice(0, 16);
 }
 
-function isDraftDirty(current: QuickRecordDraft, baseline: QuickRecordDraft, draftTouched: boolean): boolean {
-  if (!draftTouched) return Boolean(current.amountInput.trim() || (current.notes ?? '').trim());
+function isDraftDirty(current: QuickRecordDraft, baseline: QuickRecordDraft, draftTouched: boolean, explicitRouteInput: boolean): boolean {
+  // Auto-filled defaults are not unsaved user input. Preserve the guard for an explicitly passed draft.
+  if (!draftTouched) return explicitRouteInput && Boolean(current.amountInput.trim() || (current.notes ?? '').trim());
   return (
     current.amountInput !== baseline.amountInput ||
     current.substanceId !== baseline.substanceId ||
@@ -54,6 +55,8 @@ function isDraftDirty(current: QuickRecordDraft, baseline: QuickRecordDraft, dra
 
 export function QuickRecordScreen() {
   const navigate = useNavigate();
+  const routeState = useLocation().state;
+  const explicitRouteInput = !!routeState && typeof routeState === 'object' && Object.keys(routeState).length > 0;
   const returnToPrevious = useAppBack();
   const defaults = useQuickRecordDefaults();
   const online = useOnlineStatus();
@@ -111,8 +114,8 @@ export function QuickRecordScreen() {
   const dirty = useMemo(() => {
     if (savedCommand || defaults.status !== 'ready') return false;
     const baseline = baselineRef.current ?? defaults.draft;
-    return isDraftDirty(current, baseline, draft !== null);
-  }, [current, defaults.draft, defaults.status, draft, savedCommand]);
+    return isDraftDirty(current, baseline, draft !== null, explicitRouteInput);
+  }, [current, defaults.draft, defaults.status, draft, savedCommand, explicitRouteInput]);
 
   const goHome = () => navigate('/');
 

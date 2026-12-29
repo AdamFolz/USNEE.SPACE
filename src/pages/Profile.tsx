@@ -12,7 +12,7 @@ import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORY_LABELS, type AchievementCategory } f
 import { evaluateUnlockedAchievements } from '../domain/achievements';
 import { xpForAchievement, getAchievementTier } from '../domain/gamification';
 import { generateId, startOfDay, startOfWeek } from '../utils/date';
-import { filterHistoricalEntriesByPeriod } from '../domain/stats';
+import { completedSleepMs, durationLabel, periodStart, recordedJournal } from '../domain/reporting';
 import { summarizeRecordedWater } from '../domain/waterHistory';
 import { MoodEntry, ConsumptionEntry, SleepEntry, WaterEntry, FoodEntry } from '../types';
 import {
@@ -142,15 +142,11 @@ export default function Profile() {
   }, [timers, activeTimerId]);
 
   const nowForSleep = Date.now();
-  const completedSleep = sleepList.filter((s) =>
-    Number.isFinite(s.startTime) && typeof s.endTime === 'number' && Number.isFinite(s.endTime) &&
-    s.endTime >= s.startTime && s.endTime <= nowForSleep &&
-    typeof s.duration === 'number' && Number.isFinite(s.duration) && s.duration >= 0
-  );
-  const weekSleep = completedSleep.filter((s) => s.endTime! > nowForSleep - 7 * 86400000);
+  const completedSleep = sleepList.filter((s) => completedSleepMs(s, nowForSleep) !== null);
+  const weekSleep = completedSleep.filter((s) => s.endTime! >= periodStart('7d', nowForSleep));
   const sleepStats = {
     count: weekSleep.length,
-    avg: weekSleep.length ? Math.round(weekSleep.reduce((sum, s) => sum + s.duration!, 0) / weekSleep.length / 3600000 * 10) / 10 : 0
+    avgMs: weekSleep.length ? weekSleep.reduce((sum, s) => sum + completedSleepMs(s, nowForSleep)!, 0) / weekSleep.length : null
   };
 
   const todayWater = useMemo(() => {
@@ -167,7 +163,8 @@ export default function Profile() {
 
   const weeklyHistory = useMemo(() => {
     const weekly = new Map<number, number>();
-    const past = filterHistoricalEntriesByPeriod(entries, '30d').filter(entry => !entry.reversedAt);
+    const now = Date.now();
+    const past = recordedJournal(entries, now).filter(entry => entry.timestamp >= periodStart('30d', now));
     for (const entry of past) {
       const weekStart = startOfWeek(entry.timestamp);
       weekly.set(weekStart, (weekly.get(weekStart) ?? 0) + 1);
@@ -368,6 +365,34 @@ export default function Profile() {
         </div>
       )}
       {loadStatus === 'ready' && <>
+      {/* История: количество записей, без выводов о состоянии организма. */}
+      <section className="space-y-3">
+        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
+          <Calendar className="h-4 w-4" aria-hidden="true" /> Записи по неделям · 30 дней
+        </h2>
+        <div className="rounded-lg bg-usnee-surface p-4">
+          {weeklyHistory.length > 0 ? (
+            <ul aria-label="Количество записей по неделям" className="space-y-2">
+              {weeklyHistory.map(([weekStart, count]) => (
+                <li key={weekStart} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-usnee-text2">С {new Date(weekStart).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</span>
+                  <span className="font-semibold tabular-nums text-usnee-text">{formatCountRu(count, RECORD_FORMS)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="py-8 text-center text-sm text-usnee-text2">За последние 30 дней записей нет.</p>
+          )}
+        </div>
+      </section>
+      </>}
+
+      <details className="profile-disclosure">
+        <summary className="profile-disclosure-summary">
+          <span>Дополнительные отметки{activeSleep ? ' · сон начат' : ''}</span><ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <div className="space-y-3 pb-3">
+      {loadStatus === 'ready' && <>
       {/* Трекер сна */}
       <section className="profile-panel">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
@@ -399,7 +424,7 @@ export default function Profile() {
               </button>
               <div className="flex items-center justify-between text-xs text-usnee-text2">
                 <span>За неделю: {formatCountRu(sleepStats.count, SLEEP_FORMS)}</span>
-                <span>Среднее: {sleepStats.count > 0 ? `${sleepStats.avg}ч` : '—'}</span>
+                <span>Среднее: {durationLabel(sleepStats.avgMs)}</span>
               </div>
               {completedSleep.length > 0 && (
                 <div className="space-y-1">
@@ -409,7 +434,7 @@ export default function Profile() {
                     .map((s) => (
                       <div key={s.id} className="flex justify-between text-xs text-usnee-text2">
                         <span>{new Date(s.startTime).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</span>
-                        <span>{Math.round((s.duration || 0) / 60 / 60 / 1000 * 10) / 10}ч</span>
+                        <span>{durationLabel(completedSleepMs(s, nowForSleep))}</span>
                       </div>
                     ))}
                 </div>
@@ -602,7 +627,15 @@ export default function Profile() {
         </div>
       </section>
 
+        </div>
+      </details>
+
       {loadStatus === 'ready' && <>
+      <details className="profile-disclosure">
+        <summary className="profile-disclosure-summary">
+          <span>Достижения</span><ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <div className="space-y-3 pb-3">
       {/* Ранг */}
       <section className="space-y-3" aria-label="Ранг">
         <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
@@ -741,26 +774,8 @@ export default function Profile() {
         ))}
       </section>
 
-      {/* История: количество записей, без выводов о состоянии организма. */}
-      <section className="space-y-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-usnee-text2">
-          <Calendar className="h-4 w-4" aria-hidden="true" /> Записи по неделям · 30 дней
-        </h2>
-        <div className="rounded-lg bg-usnee-surface p-4">
-          {weeklyHistory.length > 0 ? (
-            <ul aria-label="Количество записей по неделям" className="space-y-2">
-              {weeklyHistory.map(([weekStart, count]) => (
-                <li key={weekStart} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="text-usnee-text2">С {new Date(weekStart).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</span>
-                  <span className="font-semibold tabular-nums text-usnee-text">{formatCountRu(count, RECORD_FORMS)}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="py-8 text-center text-sm text-usnee-text2">За последние 30 дней записей нет.</p>
-          )}
         </div>
-      </section>
+      </details>
       </>}
     </div>
   );

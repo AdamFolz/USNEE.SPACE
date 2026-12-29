@@ -17,6 +17,7 @@ function valueLabel(value: number | null, layer: ObservationLayer) {
   if (value === null) return '—';
   if (layer === 'water') return String(value) + ' мл';
   if (layer !== 'sleep') return String(value);
+  if (value > 0 && value < 1) return '<1 мин';
   const minutes = Math.round(value);
   return Math.floor(minutes / 60) + ' ч ' + String(minutes % 60).padStart(2, '0') + ' мин';
 }

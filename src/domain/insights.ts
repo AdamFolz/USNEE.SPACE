@@ -1,16 +1,14 @@
 import type { ConsumptionEntry, MoodEntry, SleepEntry } from '../types';
 import { TRIGGERS } from '../constants/triggers';
 import { startOfDay } from '../utils/date';
+import { periodStart, recordedJournal, completedSleepMs } from './reporting';
 
 // Инсайты — слой корреляций над существующими данными (фаза 1, п.13).
 // Правила текстов: PRODUCT.md §Тон, ui-terms.md (без оценок, без причин, без обещаний).
 
-const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
-// Та же граница окна, что в stats.filterEntriesByPeriod: rolling N*24h + 5 мин на часы.
-const WINDOW_GRACE = 5 * 60 * 1000;
 
-export type InsightWindow = 7 | 30;
+export type InsightWindow = 7 | 30 | 'all';
 
 export interface Insight {
   id: 'mood-days' | 'sleep-interval' | 'trigger-pattern';
@@ -80,15 +78,6 @@ function daysLabel(n: number): string {
   return `${n} ${plural(n, ['день', 'дня', 'дней'])}`;
 }
 
-/** Длительность завершённой ночи в мс; некорректная/слишком длинная — null. */
-function sleepDurationMs(entry: SleepEntry): number | null {
-  const direct = isNum(entry.duration) ? entry.duration : null;
-  const derived = isNum(entry.startTime) && isNum(entry.endTime) ? entry.endTime - entry.startTime : null;
-  const ms = direct !== null && direct > 0 ? direct : derived;
-  if (!isNum(ms) || ms <= 0 || ms > DAY) return null;
-  return ms;
-}
-
 function entryTriggerName(entry: ConsumptionEntry): string | null {
   const custom = entry.customTrigger?.trim();
   if (custom) return custom;
@@ -100,19 +89,19 @@ function entryTriggerName(entry: ConsumptionEntry): string | null {
 }
 
 /** Сводка окна: дни с записью, отметки самочувствия, средний сон. Все деления защищены. */
-function buildSummary(entries: ConsumptionEntry[], moods: MoodEntry[], sleep: SleepEntry[], windowDays: InsightWindow): InsightsSummary {
+function buildSummary(entries: ConsumptionEntry[], moods: MoodEntry[], sleep: SleepEntry[], windowDays: InsightWindow, now: number): InsightsSummary {
   const days = new Set<number>();
   for (const entry of entries) {
     if (isNum(entry.timestamp)) days.add(startOfDay(entry.timestamp));
   }
-  const durations = sleep.map(sleepDurationMs).filter(isNum);
+  const durations = sleep.map(s => completedSleepMs(s, now)).filter(isNum);
   const avgMs = safeAvg(durations);
   return {
     windowDays,
     entriesCount: entries.length,
     daysWithEntries: days.size,
     moodMarks: moods.length,
-    avgSleepHours: avgMs === null ? null : Math.round((avgMs / HOUR) * 10) / 10
+    avgSleepHours: avgMs === null ? null : avgMs / HOUR
   };
 }
 
@@ -144,28 +133,30 @@ function moodDaysInsight(entries: ConsumptionEntry[], moods: MoodEntry[]): Insig
 }
 
 /** Интервал до следующей записи × сон накануне этой следующей записи. */
-function sleepIntervalInsight(entries: ConsumptionEntry[], sleep: SleepEntry[]): Insight | null {
+function sleepIntervalInsight(entries: ConsumptionEntry[], sleep: SleepEntry[], now: number): Insight | null {
   const sorted = entries
     .filter((e) => isNum(e.timestamp))
     .sort((a, b) => a.timestamp - b.timestamp);
   const closed = sleep
-    .map((s) => ({ end: s.endTime, duration: sleepDurationMs(s) }))
-    .filter((s): s is { end: number; duration: number } => isNum(s.end) && s.duration !== null);
+    .map((s) => ({ end: s.endTime, duration: completedSleepMs(s, now) }))
+    .filter((s): s is { end: number; duration: number } => isNum(s.end) && s.duration !== null)
+    .sort((a, b) => a.end - b.end);
 
   const shortIntervals: number[] = [];
   const longIntervals: number[] = [];
+  let cursor = 0;
+  let best: { end: number; duration: number } | null = null;
   for (let i = 1; i < sorted.length; i++) {
     const prev = sorted[i - 1].timestamp;
     const next = sorted[i].timestamp;
     const interval = next - prev;
     if (!isNum(interval) || interval <= 10 * 60 * 1000) continue;
     // Ночь внутри интервала, завершившаяся незадолго до следующей записи (≤12 ч).
-    let best: { end: number; duration: number } | null = null;
-    for (const s of closed) {
-      if (s.end < prev || s.end > next || next - s.end > 12 * HOUR) continue;
-      if (!best || s.end > best.end) best = s;
+    while (cursor < closed.length && closed[cursor].end <= next) {
+      const current = closed[cursor++];
+      if (!best || current.end > best.end) best = current;
     }
-    if (!best) continue;
+    if (!best || best.end < prev || next - best.end > 12 * HOUR) continue;
     const hours = best.duration / HOUR;
     if (hours < SHORT_SLEEP_H) shortIntervals.push(interval);
     else if (hours >= LONG_SLEEP_H) longIntervals.push(interval);
@@ -213,7 +204,7 @@ function triggerInsight(entries: ConsumptionEntry[]): Insight | null {
 }
 
 function emptyNote(windowDays: InsightWindow): string {
-  return `Мало данных за ${daysLabel(windowDays)}, чтобы что-то сказать. Как накопишь больше отметок — картина появится.`;
+  return `За ${windowDays === 'all' ? 'всё время' : daysLabel(windowDays)} недостаточно сопоставимых отметок.`;
 }
 
 export function buildInsights(
@@ -223,28 +214,22 @@ export function buildInsights(
   windowDays: InsightWindow,
   now = Date.now()
 ): InsightsResult {
-  const from = now - windowDays * DAY;
-  const to = now + WINDOW_GRACE;
-  const windowEntries = (Array.isArray(entries) ? entries : []).filter(
-    (e) => e && !e.reversedAt && isNum(e.timestamp) && e.timestamp >= from && e.timestamp <= to
-  );
-  const windowMoods = (Array.isArray(moods) ? moods : []).filter(
-    (m) => m && isNum(m.timestamp) && m.timestamp >= from && m.timestamp <= to
-  );
-  const windowSleep = (Array.isArray(sleep) ? sleep : []).filter(
-    (s) => s && isNum(s.endTime) && s.endTime! >= from && s.endTime! <= to
-  );
+  const from = periodStart(windowDays === 7 ? '7d' : windowDays === 30 ? '30d' : 'all', now);
+  const inWindow = (ts: unknown): ts is number => isNum(ts) && ts >= from && ts <= now;
+  const windowEntries = recordedJournal(Array.isArray(entries) ? entries : [], now).filter(e => inWindow(e.timestamp));
+  const windowMoods = [...new Map((Array.isArray(moods) ? moods : []).filter(Boolean).map(m => [m.id, m])).values()].filter(m => inWindow(m.timestamp));
+  const windowSleep = [...new Map((Array.isArray(sleep) ? sleep : []).filter(Boolean).map(s => [s.id, s])).values()].filter(s => inWindow(s.endTime));
 
   const insights: Insight[] = [];
   const mood = moodDaysInsight(windowEntries, windowMoods);
   if (mood) insights.push(mood);
-  const sleepLink = sleepIntervalInsight(windowEntries, windowSleep);
+  const sleepLink = sleepIntervalInsight(windowEntries, windowSleep, now);
   if (sleepLink) insights.push(sleepLink);
   const triggers = triggerInsight(windowEntries);
   if (triggers) insights.push(triggers);
 
   return {
-    summary: buildSummary(windowEntries, windowMoods, windowSleep, windowDays),
+    summary: buildSummary(windowEntries, windowMoods, windowSleep, windowDays, now),
     insights,
     note: insights.length === 0 ? emptyNote(windowDays) : ''
   };

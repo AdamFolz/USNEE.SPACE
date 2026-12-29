@@ -36,7 +36,7 @@ describe('buildInsights — краевые объёмы данных', () => {
     const result = buildInsights([], [], [], 7, NOW);
     assertNoNumericLeaks(result);
     expect(result.insights).toEqual([]);
-    expect(result.note).toBe('Мало данных за 7 дней, чтобы что-то сказать. Как накопишь больше отметок — картина появится.');
+    expect(result.note).toBe('За 7 дней недостаточно сопоставимых отметок.');
     expect(result.summary).toEqual({
       windowDays: 7, entriesCount: 0, daysWithEntries: 0, moodMarks: 0, avgSleepHours: null
     });
@@ -52,7 +52,7 @@ describe('buildInsights — краевые объёмы данных', () => {
     );
     assertNoNumericLeaks(result);
     expect(result.insights).toEqual([]);
-    expect(result.note).toContain('Мало данных');
+    expect(result.note).toContain('недостаточно сопоставимых отметок');
     expect(result.summary.entriesCount).toBe(1);
     expect(result.summary.avgSleepHours).toBe(8);
   });
@@ -79,12 +79,12 @@ describe('buildInsights — краевые объёмы данных', () => {
   it('insights on zero records for 30d window: same honesty', () => {
     const result = buildInsights([], [], [], 30, NOW);
     expect(result.insights).toEqual([]);
-    expect(result.note).toContain('за 30 дней');
+    expect(result.note).toContain('За 30 дней');
   });
 });
 
 describe('buildInsights — границы окна', () => {
-  it('excludes data strictly older than the rolling window', () => {
+  it('excludes data outside the selected calendar dates', () => {
     const inside = entry('in', NOW - 6 * DAY);
     const outside = entry('out', NOW - 8 * DAY, { triggerId: 'stress' });
     const result = buildInsights([inside, outside], [mood('m', NOW - 8 * DAY, 'good')], [sleep('s', NOW - 8 * DAY, 7)], 7, NOW);
@@ -102,7 +102,7 @@ describe('buildInsights — границы окна', () => {
   it('ignores reversed entries', () => {
     const result = buildInsights([entry('e', NOW - HOUR, { reversedAt: NOW })], [], [], 7, NOW);
     expect(result.summary.entriesCount).toBe(0);
-    expect(result.note).toContain('Мало данных');
+    expect(result.note).toContain('недостаточно сопоставимых отметок');
   });
 });
 
@@ -142,7 +142,7 @@ describe('buildInsights — дни с записью × самочувствие
     const moods = [mood('m1', NOW - DAY, 'depressed'), mood('m2', NOW - 2 * DAY, 'anxious')];
     const result = buildInsights(entries, moods, [], 7, NOW);
     expect(result.insights.find((i) => i.id === 'mood-days')).toBeUndefined();
-    expect(result.note).toContain('Мало данных');
+    expect(result.note).toContain('недостаточно сопоставимых отметок');
   });
 });
 
@@ -210,7 +210,7 @@ describe('buildInsights — интервал до следующей запис�
       NOW
     );
     expect(result.insights.find((i) => i.id === 'sleep-interval')).toBeUndefined();
-    expect(result.note).toContain('Мало данных');
+    expect(result.note).toContain('недостаточно сопоставимых отметок');
   });
 });
 
