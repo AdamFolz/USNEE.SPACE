@@ -1,5 +1,4 @@
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { ConsumptionEntry, MoodEntry } from '../../types';
 import { InsightsPanel } from './InsightsPanel';
@@ -22,7 +21,7 @@ describe('InsightsPanel', () => {
   it('renders honest fallback text instead of an empty block when data is poor', () => {
     render(<InsightsPanel entries={[]} moods={[]} sleep={[]} />);
     expect(screen.getByRole('region', { name: 'Инсайты' })).toBeInTheDocument();
-    expect(screen.getByText(/Мало данных за 7 дней, чтобы что-то сказать/)).toBeInTheDocument();
+    expect(screen.getByText(/за 7 дней недостаточно сопоставимых отметок/)).toBeInTheDocument();
   });
 
   it('shows ready correlations as a keyboard-reachable list', () => {
@@ -42,27 +41,15 @@ describe('InsightsPanel', () => {
     render(<InsightsPanel entries={entries} moods={moods} sleep={[]} />);
     expect(screen.getByText('В дни с записью самочувствие по отметкам ниже, чем в дни без.')).toBeInTheDocument();
     expect(screen.getByText(/чаще всего — «Стресс»/)).toBeInTheDocument();
-    expect(screen.queryByText(/Мало данных/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/недостаточно сопоставимых отметок/)).not.toBeInTheDocument();
   });
 
-  it('switches the window between 7 and 30 days via the toggle', async () => {
-    render(<InsightsPanel entries={[]} moods={[]} sleep={[]} />);
-    const toggle30 = screen.getByRole('button', { name: '30 дней' });
-    expect(toggle30).toHaveAttribute('aria-pressed', 'false');
-    await userEvent.click(toggle30);
-    expect(toggle30).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/Мало данных за 30 дней/)).toBeInTheDocument();
-  });
-
-  it('keeps window tap targets at least 44px', () => {
-    render(<InsightsPanel entries={[]} moods={[]} sleep={[]} />);
-    for (const label of ['7 дней', '30 дней']) {
-      expect(screen.getByRole('button', { name: label }).className).toContain('min-h-11');
-    }
-  });
-
-  it('states that links are correlations, not causes or grades', () => {
-    render(<InsightsPanel entries={[]} moods={[]} sleep={[]} />);
-    expect(screen.getByText(/Что совпало в твоих отметках/)).toBeInTheDocument();
+  it('follows the parent’s calendar period; does not add a competing selector', () => {
+    const { rerender } = render(<InsightsPanel entries={[]} moods={[]} sleep={[]} period="7d" />);
+    expect(screen.queryByRole('group', { name: 'Окно инсайтов' })).not.toBeInTheDocument();
+    rerender(<InsightsPanel entries={[]} moods={[]} sleep={[]} period="30d" />);
+    expect(screen.getByText(/за 30 дней недостаточно/)).toBeInTheDocument();
+    rerender(<InsightsPanel entries={[]} moods={[]} sleep={[]} period="all" />);
+    expect(screen.getByText(/за всё время недостаточно/)).toBeInTheDocument();
   });
 });

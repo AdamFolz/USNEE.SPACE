@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
   BarChart3,
   CalendarCheck,
@@ -35,6 +34,8 @@ import { hapticNotification } from '../integrations/telegram';
 import { trackEvent } from '../integrations/analytics';
 import { accountId } from '../integrations/account';
 import { ConfettiBurst } from '../components/ConfettiBurst';
+import { completedSleepMs, durationLabel, periodStart, recordedJournal } from '../domain/reporting';
+import { JournalRhythm } from '../components/insights/JournalRhythm';
 import { InsightsPanel } from '../components/insights/InsightsPanel';
 import { ObservationHistory } from '../components/insights/ObservationHistory';
 import { Button, Surface, TopBar } from '../components/ui';
@@ -97,13 +98,6 @@ export function Progress() {
     };
   }, [reload]);
 
-  const today = new Date(startOfDay(Date.now()));
-  const last7 = Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(today);
-    day.setDate(day.getDate() - (6 - index));
-    return day.getTime();
-  });
-
   const now = Date.now();
   const observationInput = useMemo(() => ({ entries, moods, sleep, water, food }), [entries, moods, sleep, water, food]);
   const journalHistory = useMemo(() => buildObservationHistory(observationInput, period, 'journal', now), [observationInput, period, now]);
@@ -115,14 +109,15 @@ export function Progress() {
   }, [entries, journalHistory]);
   const simpleStats = useMemo(() => aggregateSimpleStats(periodEntries), [periodEntries]);
 
-  const activeDays = useMemo(() => new Set(entries.map((entry) => startOfDay(entry.timestamp))), [entries]);
-  const cleanDays = useMemo(() => cleanStreak(entries, Date.now()), [entries]);
-  const moodCount = moods.filter((item) => item.timestamp >= last7[0] && item.timestamp <= now).length;
-  const sleepMinutes = sleep.filter((item) => Number.isFinite(item.duration) && item.duration! > 0 && item.endTime && item.endTime >= last7[0] && item.endTime <= now)
-    .reduce((sum, item) => sum + (item.duration || 0), 0) / 60_000;
-  const waterSummary = summarizeRecordedWater(water, last7[0]);
+  const from = periodStart(period, now);
+  const liveEntries = useMemo(() => recordedJournal(entries, now), [entries, now]);
+  const cleanDays = cleanStreak(liveEntries, now);
+  const moodCount = moods.filter(item => Number.isFinite(item.timestamp) && item.timestamp >= from && item.timestamp <= now).length;
+  const sleepMs = sleep.filter(item => typeof item.endTime === 'number' && item.endTime >= from)
+    .reduce((sum, item) => sum + (completedSleepMs(item, now) ?? 0), 0);
+  const waterSummary = summarizeRecordedWater(water, from, now);
+  const [inspect, setInspect] = useState(false);
 
-  const liveEntries = useMemo(() => entries.filter((entry) => !entry.reversedAt), [entries]);
   const unlocked = useMemo(
     () => evaluateUnlockedAchievements({ entries, water, batches, hasEmergencyContact: Boolean(emergencyContact) }),
     [entries, water, batches, emergencyContact]
@@ -155,11 +150,11 @@ export function Progress() {
   );
 
   // Celebration fires once when level increases between renders
-  const prevLevelRef = useRef(xpSnapshot.level);
+  const prevLevelRef = useRef<number | null>(null);
   const [celebrate, setCelebrate] = useState(0);
   useEffect(() => {
     if (loading || coreFailed) return;
-    if (xpSnapshot.level > prevLevelRef.current && prevLevelRef.current > 0) {
+    if (prevLevelRef.current !== null && xpSnapshot.level > prevLevelRef.current) {
       setCelebrate((c) => c + 1);
       hapticNotification('success');
     }
@@ -169,11 +164,11 @@ export function Progress() {
   const cards = [
     { icon: CalendarCheck, label: 'Дни без записей', value: cleanDays, suffix: 'подряд', tone: 'text-usnee-success' },
     { icon: HeartPulse, label: 'Самочувствие', value: moodCount, suffix: 'отметок', tone: 'text-usnee-accent' },
-    { icon: Moon, label: 'Сон', value: sleepMinutes ? Math.round(sleepMinutes / 60 * 10) / 10 : '—', suffix: 'часов', tone: 'text-usnee-info' },
+    { icon: Moon, label: 'Сон', value: durationLabel(sleepMs), suffix: sleepMs ? 'записано за период' : 'нет длительности', tone: 'text-usnee-info' },
     { icon: Droplets, label: 'Вода', value: waterSummary.knownCount ? waterSummary.totalMl : '—',
       suffix: waterSummary.knownCount ? 'мл' : waterSummary.unresolvedCount ? 'нет значения в мл' : 'пока нет', tone: 'text-usnee-cyan',
       detail: waterSummary.unresolvedCount ? `Неучтённые количества воды: ${formatCountRu(waterSummary.unresolvedCount, RECORD_FORMS)}` : undefined },
-    { icon: Timer, label: 'Регулярность', value: `${Math.round(regularity * 100)}%`, suffix: 'дней с записью', tone: 'text-usnee-brand' },
+    { icon: Timer, label: 'Регулярность', value: `${Math.round(regularity * 100)}%`, suffix: 'дней с первой записи', tone: 'text-usnee-brand' },
     { icon: FlaskConical, label: 'Ачивки', value: unlocked.size, suffix: `из ${totalAchievements}`, tone: 'text-usnee-warning' }
   ];
 
@@ -204,8 +199,8 @@ export function Progress() {
           </button>
         ))}
       </div>
-      <ObservationHistory key={(accountId() ?? 'local') + ':' + readVersion} input={observationInput} period={period} now={now} unavailable={unavailable}
-              onRetry={coreFailed ? undefined : () => setReload(value => value + 1)} />
+      {!failedReads.includes('Журнал') && journalHistory.status === 'ok' && <JournalRhythm history={journalHistory} />}
+      {!failedReads.includes('Журнал') && journalHistory.status !== 'ok' && <p role="status">Диапазон слишком велик для дневного графика. Выбери 7 или 30 дней.</p>}
       {failedReads.includes('Журнал') || journalHistory.status !== 'ok' ? null : !entries.length ? (
         <Surface className="p-6 text-center">
           <AlertCircle className="mx-auto h-6 w-6 text-usnee-text3" aria-hidden="true" />
@@ -242,30 +237,38 @@ export function Progress() {
           </section>
         </>
       )}
+      <Button variant="secondary" className="w-full" aria-expanded={inspect} onClick={() => setInspect(v => !v)}>
+        {inspect ? 'Скрыть дни и источники' : 'Дни и исходные записи'}
+      </Button>
+      {inspect && <ObservationHistory key={(accountId() ?? 'local') + ':' + readVersion} input={observationInput} period={period} now={now} unavailable={unavailable}
+              onRetry={coreFailed ? undefined : () => setReload(value => value + 1)} />}
     </section>
   );
 
   return (
     <div className="space-y-5 pb-8">
-      <TopBar title="Выписка" eyebrow="ЗА ПОСЛЕДНИЕ 7 ДНЕЙ" />
+      <TopBar title="Выписка" eyebrow="ИСТОРИЯ ЗАПИСЕЙ" />
       {loading ? (
         <div role="status" className="h-72 animate-pulse rounded-card bg-usnee-surface motion-reduce:animate-none" />
-      ) : coreFailed ? (
-        <>
-        <Surface className="space-y-3 p-4">
-          <div role="alert">
-            <p className="text-body-sm font-bold">Не удалось прочитать все данные</p>
-            <p className="text-caption text-usnee-text2">Недоступно: {failedReads.join(', ')}. Общие показатели скрыты до успешного чтения. Доступные источники — ниже.</p>
-          </div>
-          {!failedReads.includes('Самочувствие') && <p>Самочувствие: {moodCount} отметок</p>}
-          {!failedReads.includes('Сон') && <p>Сон: {sleepMinutes ? Math.round(sleepMinutes / 60 * 10) / 10 + ' ч' : '—'}</p>}
-          {!failedReads.includes('Вода') && <p>Вода: {waterSummary.knownCount ? waterSummary.totalMl + ' мл' : '—'}{waterSummary.unresolvedCount ? ' (есть количества без мл)' : ''}</p>}
-          <Button variant="secondary" className="w-full" onClick={() => setReload((value) => value + 1)}>Повторить загрузку</Button>
-        </Surface>
-        {summary}
-        </>
       ) : (
         <>
+          {coreFailed && <Surface className="space-y-3 p-4">
+          <div role="alert">
+            <p className="text-body-sm font-bold">Не удалось прочитать все данные</p>
+            <p className="text-caption text-usnee-text2">Недоступно: {failedReads.join(', ')}. Доступные источники показаны отдельно.</p>
+          </div>
+          {!failedReads.includes('Самочувствие') && <p>Самочувствие: {moodCount} отметок</p>}
+          {!failedReads.includes('Сон') && <p>Сон: {durationLabel(sleepMs)}</p>}
+          {!failedReads.includes('Вода') && <p>Вода: {waterSummary.knownCount ? waterSummary.totalMl + ' мл' : '—'}{waterSummary.unresolvedCount ? ' (есть количества без мл)' : ''}</p>}
+          <Button variant="secondary" className="w-full" onClick={() => setReload((value) => value + 1)}>Повторить загрузку</Button>
+        </Surface>}
+          {summary}
+          {!['Журнал', 'Самочувствие', 'Сон'].some(label => failedReads.includes(label)) &&
+            <InsightsPanel entries={entries} moods={moods} sleep={sleep} period={period} now={now} />}
+          <details className="rounded-card border border-usnee-borderSubtle">
+            <summary className="cursor-pointer rounded-card p-4 text-body-sm font-bold focus-visible:outline-usnee-focus">Дополнительные показатели</summary>
+            <div className="space-y-4 p-3 pt-0">
+            {!coreFailed && <>
           <Surface className="relative p-4">
             <ConfettiBurst burstKey={celebrate} active={celebrate > 0} />
             <div className="flex items-center gap-2.5">
@@ -365,42 +368,14 @@ export function Progress() {
             ))}
           </div>
 
-          <InsightsPanel entries={entries} moods={moods} sleep={sleep} />
-
-          <Surface className="p-4">
-            <div className="flex items-center gap-2">
-              <Activity className="h-5 w-5 text-usnee-brand" aria-hidden="true" />
-              <h2 className="text-title-md">Ритм недели</h2>
-            </div>
-            <div className="mt-4 flex items-end justify-between gap-2" aria-label="Активность за последние 7 дней">
-              {last7.map((day) => {
-                const hasEntry = activeDays.has(day);
-                const label = new Date(day).toLocaleDateString('ru-RU', { weekday: 'short' }).replace('.', '');
-                return (
-                  <div key={day} className="flex flex-1 flex-col items-center gap-2">
-                    <div
-                      className={`w-full rounded-t-lg transition-[height,background-color] duration-500 ${hasEntry ? 'h-16 bg-usnee-brand/70' : 'h-8 bg-usnee-success/70'}`}
-                      title={hasEntry ? 'Есть запись' : 'День без записи'}
-                    />
-                    <span className="text-caption capitalize text-usnee-text3">{label}</span>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="mt-3 text-caption text-usnee-text2">
-              Красное — дни с записью, зелёное — дни без. Ритм важнее суммы: ровные столбики говорят больше, чем один рекорд.
-            </p>
-          </Surface>
-
-          {summary}
-
+            </>}
           <Surface className="p-4">
             <div className="flex items-start gap-3">
               <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-usnee-accent" aria-hidden="true" />
               <div>
                 <h2 className="text-title-md">Что делать с цифрами</h2>
                 <p className="mt-1 text-body-sm text-usnee-text2">
-                  Тайминги, смеси и первая помощь — в базе знаний. Там же признаки передоза без паники и лишних слов.
+                  Справочные материалы и раздел первой помощи.
                 </p>
               </div>
             </div>
@@ -416,7 +391,7 @@ export function Progress() {
               <div>
                 <h2 className="text-title-md">Безопасность рядом</h2>
                 <p className="mt-1 text-body-sm text-usnee-text2">
-                  Проверяй самочувствие, отмечай сон и воду. Эти данные помогают заметить изменения раньше.
+                  Личные отметки самочувствия, сна и воды находятся в профиле.
                 </p>
               </div>
             </div>
@@ -425,6 +400,8 @@ export function Progress() {
               <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
             </Button>
           </Surface>
+            </div>
+          </details>
         </>
       )}
     </div>

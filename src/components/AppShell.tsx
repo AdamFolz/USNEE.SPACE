@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { AppBackContext, useRouteReturn } from '../hooks/useAppBack';
@@ -18,6 +18,15 @@ export function AppShell({ children }: AppShellProps) {
   const canGoBack = location.pathname !== '/';
   const immersive = location.pathname === '/add';
   const routeKey = location.pathname;
+
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const prior = main.style.scrollBehavior;
+    main.style.scrollBehavior = 'auto';
+    main.scrollTop = 0;
+    main.style.scrollBehavior = prior;
+  }, [routeKey]);
 
   useEffect(() => {
     if (canGoBack) return registerTelegramBackHandler(returnToPrevious, 'route');
@@ -48,7 +57,7 @@ export function AppShell({ children }: AppShellProps) {
               : 'pb-4'
           )}
         >
-          {canGoBack && <div className="sticky top-0 z-10 mx-auto w-full max-w-lg shrink-0 bg-usnee-bg">
+          {canGoBack && <div className="mx-auto mb-2 w-full max-w-lg shrink-0">
             <button type="button" onClick={requestAppBack} className="inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-body-sm font-semibold text-usnee-text focus-visible:ring-2 focus-visible:ring-usnee-focus">
               <ArrowLeft aria-hidden="true" size={18} />Назад
             </button>

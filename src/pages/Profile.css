@@ -51,3 +51,10 @@
 @container (min-width: 18rem) {
   .profile-achievement-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Secondary observations and achievements should not dominate the profile. */
+.profile-disclosure { border-block: 1px solid var(--color-border-subtle); }
+.profile-disclosure-summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 3rem; padding-block: .5rem; cursor: pointer; list-style: none; color: var(--color-text-primary); font-size: .875rem; font-weight: 600; }
+.profile-disclosure-summary::-webkit-details-marker { display: none; }
+.profile-disclosure-summary svg { flex-shrink: 0; color: var(--color-text-secondary); }
+.profile-disclosure[open] > summary svg { transform: rotate(180deg); }

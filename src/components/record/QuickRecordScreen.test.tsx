@@ -84,6 +84,39 @@ beforeEach(() => {
 });
 
 describe('QuickRecordScreen one-tap save', () => {
+  it('allows returning from an untouched automatically populated form without an unsaved-work prompt', async () => {
+    clearFormDraft('quick-record');
+    const prior = baseDraft.amountInput;
+    baseDraft.amountInput = '1'; // Fixture only; no user input or write.
+    try {
+      render(<MemoryRouter initialEntries={['/settings']}><AppShell><Routes>
+        <Route path="/settings" element={<Link to="/add">Открыть форму</Link>} />
+        <Route path="/add" element={<QuickRecordScreen />} />
+      </Routes></AppShell></MemoryRouter>);
+      fireEvent.click(screen.getByText('Открыть форму'));
+      expect(await screen.findByLabelText('Количество')).toHaveValue('1');
+      fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+      expect(await screen.findByText('Открыть форму')).toBeVisible();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(mockedPersist).not.toHaveBeenCalled();
+    } finally { baseDraft.amountInput = prior; clearFormDraft('quick-record'); }
+  });
+  it('still protects an explicitly transferred neutral draft that has not been edited on this screen', async () => {
+    clearFormDraft('quick-record');
+    const prior = baseDraft.notes;
+    baseDraft.notes = 'Переданная заметка';
+    try {
+      render(<MemoryRouter initialEntries={['/settings']}><AppShell><Routes>
+        <Route path="/settings" element={<Link to="/add" state={{ notes: 'Переданная заметка' }}>Открыть форму</Link>} />
+        <Route path="/add" element={<QuickRecordScreen />} />
+      </Routes></AppShell></MemoryRouter>);
+      fireEvent.click(screen.getByText('Открыть форму'));
+      expect(await screen.findByLabelText('Заметка')).toHaveValue('Переданная заметка');
+      fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+      expect(await screen.findByRole('dialog')).toBeVisible();
+      expect(mockedPersist).not.toHaveBeenCalled();
+    } finally { baseDraft.notes = prior; clearFormDraft('quick-record'); }
+  });
   it('returns to the originating screen without posting a neutral draft, and restores it on re-entry', async () => {
     clearFormDraft('quick-record');
     try {

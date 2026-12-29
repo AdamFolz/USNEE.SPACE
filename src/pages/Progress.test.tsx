@@ -54,8 +54,9 @@ describe('Progress summary', () => {
     ]);
     renderProgress();
     const summary = await screen.findByRole('region', { name: 'Сводка' });
-    expect(within(summary).getByText('Всего записей')).toBeInTheDocument();
-    expect(within(summary).getAllByText('2')).toHaveLength(3);
+    expect(within(summary).getByText('2 записи')).toBeInTheDocument();
+    expect(within(summary).getByText('1 день с записями')).toBeInTheDocument();
+    expect(within(summary).getByRole('region', {name:'По веществам'})).toHaveTextContent('Мефедрон2');
     expect(within(summary).getByText('Мефедрон')).toBeInTheDocument();
   });
 
@@ -65,6 +66,7 @@ describe('Progress summary', () => {
     renderProgress();
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось прочитать');
     expect(screen.getByText('Вода: 2 мл')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Ритм записей' })).not.toBeInTheDocument();
     expect(screen.queryByText('Недостаточно данных. Добавь первую запись.')).not.toBeInTheDocument();
     mockedEntries.mockResolvedValueOnce([]);
     await userEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
@@ -126,7 +128,7 @@ describe('Progress summary', () => {
     mockedEntries.mockResolvedValue([]);
     renderProgress();
     const insights = await screen.findByRole('region', { name: 'Инсайты' });
-    expect(within(insights).getByText(/Мало данных за 7 дней, чтобы что-то сказать/)).toBeInTheDocument();
+    expect(within(insights).getByText(/за 7 дней недостаточно сопоставимых отметок/)).toBeInTheDocument();
   });
 
   it('surfaces a mood correlation from stored entries and moods', async () => {
@@ -196,6 +198,7 @@ describe('Progress summary', () => {
     const summary = await screen.findByRole('region', { name: 'Сводка' });
     expect(within(summary).getByText('Мефедрон')).toBeInTheDocument();
     expect(within(summary).queryByText('PAST-WINDOW')).not.toBeInTheDocument();
+    await user.click(within(summary).getByRole('button', { name: 'Дни и исходные записи' }));
     await user.click(within(summary).getByRole('button', { name: 'Из чего сложилось' }));
     await user.click(within(summary).getByRole('button', { name: /^Исключить ·/ }));
     expect(within(summary).getByText(/Пробный расчёт/)).toBeInTheDocument();
@@ -210,6 +213,7 @@ describe('Progress summary', () => {
     mockedMoods.mockResolvedValue([{ id: 'fixture-mood', timestamp: Date.now(), mood: 'neutral', intensity: 1 }]);
     renderProgress();
     const summary = await screen.findByRole('region', { name: 'Сводка' });
+    await userEvent.click(within(summary).getByRole('button', { name: 'Дни и исходные записи' }));
     await userEvent.click(within(summary).getByRole('button', { name: 'Самочувствие' }));
     expect(within(summary).getByText('1 из 7 дней с данными')).toBeInTheDocument();
     expect(within(summary).getByText(/локальные отметки на этом устройстве/)).toBeInTheDocument();
@@ -223,6 +227,7 @@ describe('Progress summary', () => {
     const user = userEvent.setup();
     const summary = await screen.findByRole('region', { name: 'Сводка' });
     expect(screen.getByRole('alert')).toHaveTextContent('Недоступно: Вода');
+    await user.click(within(summary).getByRole('button', { name: 'Дни и исходные записи' }));
     await user.click(within(summary).getByRole('button', { name: 'Вода' }));
     expect(within(summary).getByText(/Источник «Вода» недоступен/)).toBeInTheDocument();
     expect(within(summary).queryByRole('group', { name: 'Дни выбранного периода' })).not.toBeInTheDocument();
@@ -243,6 +248,7 @@ describe('Progress summary', () => {
     const user = userEvent.setup();
     const summary = await screen.findByRole('region', { name: 'Сводка' });
     expect(screen.getByRole('region', { name: 'Инсайты' })).toBeInTheDocument();
+    await user.click(within(summary).getByRole('button', { name: 'Дни и исходные записи' }));
     expect(within(summary).getByText('Не удалось прочитать: Еда.')).toBeInTheDocument();
     await user.click(within(summary).getByRole('button', { name: 'Еда' }));
     expect(within(summary).getByText(/Источник «Еда» недоступен/)).toBeInTheDocument();

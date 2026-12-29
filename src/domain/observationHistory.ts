@@ -1,6 +1,7 @@
 import type { ConsumptionEntry, MoodEntry, SleepEntry, WaterEntry, FoodEntry } from '../types';
 import { summarizeRecordedWater } from './waterHistory';
 import type { StatsPeriod } from './stats';
+import { completedSleepMs, recordedJournal } from './reporting';
 
 export type ObservationLayer = 'journal' | 'sleep' | 'mood' | 'notes' | 'water' | 'food';
 export interface ObservationInput {
@@ -48,10 +49,7 @@ function unique<T extends { id: string }>(records: readonly T[]): T[] {
   return [...new Map(records.map(record => [record.id, record])).values()];
 }
 function sources(input: ObservationInput, now: number): ObservationSource[] {
-  // Defensive against duplicate input; never resurrect a reversed journal ID.
-  const reversed = new Set(input.entries.filter(entry => entry.reversedAt !== undefined).map(entry => entry.id));
-  const entries = unique([...input.entries].sort((a, b) => a.updatedAt - b.updatedAt));
-  const journal = entries.filter(entry => !reversed.has(entry.id) && historical(entry.timestamp, now))
+  const journal = recordedJournal(input.entries, now)
     .map((entry): ObservationSource => ({
       kind: 'journal', id: entry.id, timestamp: entry.timestamp, note: noteText(entry.notes)
     }));
@@ -65,11 +63,10 @@ function sources(input: ObservationInput, now: number): ObservationSource[] {
     // an unknown mark on their starting day. Future completions are excluded.
     const timestamp = entry.endTime ?? entry.startTime;
     if (!historical(timestamp, now) || !historical(entry.startTime, now)) continue;
-    const valid = entry.endTime !== undefined && entry.endTime > entry.startTime &&
-      typeof entry.duration === 'number' && Number.isFinite(entry.duration) && entry.duration > 0;
+    const duration = completedSleepMs(entry, now);
     sleep.push({
       kind: 'sleep', id: entry.id, timestamp, note: noteText(entry.notes),
-      durationMinutes: valid ? entry.duration! / 60_000 : null
+      durationMinutes: duration === null ? null : duration / 60_000
     });
   }
   const water = unique(input.water).filter(entry => historical(entry.timestamp, now))
@@ -182,8 +179,9 @@ export function buildObservationHistory(
       sum += value;
     }
   }
+  const sleepAvg = coverageDays && Number.isFinite(sum) ? sum / coverageDays : null;
   const total = layer === 'sleep'
-    ? coverageDays && Number.isFinite(sum) ? Math.round(sum / coverageDays) : null
+    ? sleepAvg === null || sleepAvg < 1 ? sleepAvg : Math.round(sleepAvg)
     : layer === 'water' ? coverageDays && Number.isFinite(sum) ? sum : null : layer === 'food' && sourceCount && !coverageDays ? null : sum;
   return { ...base, status: 'ok', days, coverageDays, recordedDays, total, sourceCount, ...(water ? { water } : {}), ...(food ? { food } : {}) };
 }

@@ -69,6 +69,31 @@ function renderProfile() {
 }
 
 describe('Profile', () => {
+  it('puts the journal history first and keeps optional content collapsed until requested', async () => {
+    renderProfile();
+    const history = await screen.findByRole('heading', { name: 'Записи по неделям · 30 дней' });
+    const optional = screen.getByText('Дополнительные отметки').closest('details')!;
+    const achievements = screen.getByText('Достижения').closest('details')!;
+    expect(history.compareDocumentPosition(optional) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(optional.open).toBe(false);
+    expect(achievements.open).toBe(false);
+    await userEvent.click(screen.getByText('Дополнительные отметки'));
+    expect(optional.open).toBe(true);
+    expect(within(optional).getByRole('button', { name: 'Я ложусь спать' })).toBeVisible();
+    expect(achievements.open).toBe(false);
+  });
+
+  it('does not count zero-length sleep and shows a short completed mark in minutes', async () => {
+    const now = Date.now();
+    vi.mocked(getSleep).mockResolvedValue([{ id: 'zero', startTime: now - 60_000, endTime: now - 60_000, duration: 0 },
+      { id: 'short', startTime: now - 120_000, endTime: now - 60_000, duration: 60_000 }]);
+    renderProfile();
+    await userEvent.click(screen.getByText('Дополнительные отметки'));
+    expect(await screen.findByText('За неделю: 1 сон')).toBeInTheDocument();
+    expect(screen.getByText('Среднее: 1 мин')).toBeInTheDocument();
+    expect(screen.queryByText('0ч')).not.toBeInTheDocument();
+  });
+
   it('renders every section without data', async () => {
     renderProfile();
     expect(screen.getByRole('heading', { name: 'Самоконтроль' })).toBeInTheDocument();
@@ -118,7 +143,7 @@ describe('Profile', () => {
       { id: 'older', startTime: now - 200 * hour, endTime: now - 190 * hour, duration: 10 * hour }
     ]);
     renderProfile();
-    expect(await screen.findByText('Среднее: 6ч')).toBeInTheDocument();
+    expect(await screen.findByText('Среднее: 6 ч')).toBeInTheDocument();
   });
 
   it('refreshes weekly sleep statistics as soon as the active session is ended', async () => {
@@ -130,7 +155,7 @@ describe('Profile', () => {
     ]);
     renderProfile();
     await userEvent.click(await screen.findByRole('button', { name: 'Я проснулся' }));
-    expect(await screen.findByText('Среднее: 5ч')).toBeInTheDocument();
+    expect(await screen.findByText('Среднее: 5 ч')).toBeInTheDocument();
   });
 
   it('marks a typed food note as unsaved until it is stored', async () => {
