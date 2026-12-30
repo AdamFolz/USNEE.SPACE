@@ -439,24 +439,28 @@ export async function updateEntryDetailsTransaction(entryId: string, timestamp: 
   if (edit && entry.updatedAt !== edit.expectedUpdatedAt) { await tx.done; throw new Error('EDIT_STALE'); }
   const changes = edit ? changedFacts(entry, edit.facts) : { local: {}, payload: {} };
   const existingSync = await tx.objectStore('entrySync').get(entryId);
+  if (existingSync?.batchLostAt && Object.keys(changes.local).length) { await tx.done; throw new Error('EDIT_BATCH'); }
   const operationId = createUuid();
   const createdAt = await nextEntryOperationTime(tx.objectStore('outbox').index('by-entity-id'), entryId);
   const updated: ConsumptionEntry = { ...entry, ...changes.local, timestamp,
-    notes: notes === (entry.notes ?? '') ? entry.notes : notes?.trim() || undefined,
+    notes: notes === undefined || notes === (entry.notes ?? '') ? entry.notes : notes.trim() || undefined,
     updatedAt: Math.max(Date.now(), entry.updatedAt + 1) };
   const operation: OutboxOperation = {
     operationId, entityId: entryId, entityType: 'entry', kind: 'update',
     baseRevision: existingSync?.revision ?? 0,
-    payload: { ...changes.payload, timestamp: new Date(timestamp).toISOString(), notes: updated.notes },
+    // Both server merge implementations must receive an explicit note value.
+    payload: { ...changes.payload, timestamp: new Date(timestamp).toISOString(), notes: updated.notes ?? '' },
     createdAt, attempts: 0
   };
   await tx.objectStore('entries').put(updated);
   await tx.objectStore('outbox').add(operation);
   await tx.objectStore('entrySync').put({
+    ...existingSync,
     entityId: entryId,
     operationId,
     createOperationId: existingSync?.createOperationId ?? existingSync?.operationId,
     state: 'pending',
+    errorCode: undefined,
     revision: existingSync?.revision ?? 0
   });
   await tx.done;

@@ -214,4 +214,65 @@ it('does not silently alter the ledger of an entry linked to a batch', async () 
   expect(await db.get('batches',batch.id)).toEqual(before);
   expect(await getEntries()).toEqual([c.entry]);
   expect(await getOutboxOperations()).toHaveLength(1);
+  const movements = await getBatchMovements(batch.id);
+  const unchangedFacts = {...change.facts, amount: String(c.entry.dose)};
+  const update = () => updateEntryDetailsTransaction(c.entry.id, 1234568, 'corrected', {
+    facts: unchangedFacts, expectedUpdatedAt: c.entry.updatedAt
+  });
+  expect(await update()).toMatchObject({id: c.entry.id, batchId: batch.id, notes: 'corrected'});
+  await expect(update()).rejects.toThrow('EDIT_STALE');
+  expect(await db.get('batches', batch.id)).toEqual(before);
+  expect(await getBatchMovements(batch.id)).toEqual(movements);
+  expect(await getEntries()).toHaveLength(1);
+  expect(await getOutboxOperations()).toHaveLength(2);
+});
+
+describe('linked journal metadata integrity', () => {
+  const facts = { amount: '1', unit: 'шт', substance: 'demo', name: '' };
+  const entry = { id: 'linked-demo', substanceId: 'demo', methodId: 'demo', timestamp: 1000,
+    dose: 1, doseUnit: 'шт', methodDetails: {}, alone: true, createdAt: 1000, updatedAt: 1000,
+    notes: 'original note' };
+  const history = { entityId: entry.id, operationId: 'old-op', createOperationId: 'original-op',
+    state: 'local-only' as const, revision: 4, lastSyncedAt: '2026-01-01T00:00:00.000Z',
+    batchLostAt: '2026-01-02T00:00:00.000Z', divergedAt: '2026-01-03T00:00:00.000Z' };
+
+  it('retains the lost-link and divergence markers across a safe edit and acknowledgement', async () => {
+    const db = await getDB();
+    await db.put('entries', entry);
+    await db.put('entrySync', history);
+    const updated = await updateEntryDetailsTransaction(entry.id, 2000, 'new note', {facts, expectedUpdatedAt: 1000});
+    expect(updated).toMatchObject({id: entry.id, createdAt: 1000, timestamp: 2000});
+    expect(await getEntrySync(entry.id)).toMatchObject({...history, state: 'pending', operationId: expect.any(String)});
+    const [operation] = await getOutboxOperations();
+    await acknowledgeOutboxOperation({operationId: operation.operationId, entityId: entry.id,
+      status: 'accepted', revision: 5, serverTime: '2026-01-04T00:00:00.000Z'});
+    expect(await getEntrySync(entry.id)).toMatchObject({batchLostAt: history.batchLostAt, revision: 5, divergedAt: undefined});
+    expect(await getEntries()).toHaveLength(1);
+  });
+
+  it('rejects alterations to recorded facts when the original link is unavailable', async () => {
+    const db = await getDB();
+    await db.put('entries', entry);
+    await db.put('entrySync', history);
+    await expect(updateEntryDetailsTransaction(entry.id, 2000, 'new note', {
+      facts: {...facts, amount: '3'}, expectedUpdatedAt: 1000
+    })).rejects.toThrow('EDIT_BATCH');
+    expect(await db.get('entries', entry.id)).toEqual(entry);
+    expect(await getEntrySync(entry.id)).toEqual(history);
+    expect(await getOutboxOperations()).toEqual([]);
+    expect(await db.getAll('batchMovements')).toEqual([]);
+  });
+
+  it('clears notes in the serialized operation and preserves omitted notes on a time-only edit', async () => {
+    const db = await getDB();
+    await db.put('entries', entry);
+    await db.put('entrySync', history);
+    const timestampOnly = await updateEntryDetailsTransaction(entry.id, 2000);
+    expect(timestampOnly.notes).toBe(entry.notes);
+    const cleared = await updateEntryDetailsTransaction(entry.id, 3000, '  ');
+    expect(cleared.notes).toBeUndefined();
+    const ops = (await getOutboxOperations()).sort((a,b) => a.createdAt.localeCompare(b.createdAt));
+    expect(JSON.parse(JSON.stringify(ops[0].payload))).toHaveProperty('notes', entry.notes);
+    expect(JSON.parse(JSON.stringify(ops[1].payload))).toHaveProperty('notes', '');
+  });
 });
