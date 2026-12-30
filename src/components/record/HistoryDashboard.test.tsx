@@ -45,6 +45,17 @@ describe('HistoryDashboard', () => {
     expect(screen.getAllByText('1 запись').length).toBeGreaterThanOrEqual(1);
   });
 
+  it('labels the heatmap with the count actually drawn, including the first partial week', () => {
+    const first = new Date(now); first.setDate(first.getDate() - 83); first.setHours(0, 0, 0, 0);
+    const rows = [entry('first', 'demo', first.getTime()), entry('current', 'demo', now), entry('older', 'demo', first.getTime() - 1)];
+    render(<HistoryDashboard entries={rows} batches={[]} />);
+    const heatmap = screen.getByLabelText('Тепловая карта активности по дням');
+    const values = [...heatmap.querySelectorAll('[title]')].map(e => Number(e.getAttribute('title')?.split(':')[1]));
+    expect(values.reduce((a,b) => a+b, 0)).toBe(2);
+    expect(heatmap.parentElement).toHaveTextContent('2 записи');
+    expect(heatmap.parentElement).not.toHaveTextContent('3 записи');
+  });
+
   it('renders heatmap cells with aria-labels', () => {
     const entries = [entry('1', 'meph', now)];
     render(<HistoryDashboard entries={entries} batches={[]} />);

@@ -2,8 +2,9 @@ import { useMemo } from 'react';
 import { Activity, Droplet, Flame } from 'lucide-react';
 import type { ConsumptionEntry, Batch } from '../../types';
 import type { HeatmapCell } from '../../domain/stats';
-import { buildHeatmap, aggregateRecordedQuantities, filterHistoricalEntriesByPeriod, usageStreak, cleanStreak } from '../../domain/stats';
+import { buildHeatmap, aggregateRecordedQuantities, usageStreak, cleanStreak } from '../../domain/stats';
 import { Surface } from '../ui';
+import { periodStart, recordedJournal } from '../../domain/reporting';
 import { formatCountRu, RECORD_FORMS } from '../../utils/pluralize';
 
 const HEATMAP_DAYS = 84; // ~12 weeks
@@ -21,9 +22,10 @@ function formatDateLabel(ts: number): string {
 }
 
 export function HistoryDashboard({ entries }: { entries: ConsumptionEntry[]; batches: Batch[] }) {
-  const liveEntries = useMemo(() => entries.filter(entry => !entry.reversedAt), [entries]);
-  const monthEntries = useMemo(() => filterHistoricalEntriesByPeriod(liveEntries, '30d'), [liveEntries]);
-  const heatmap = useMemo(() => buildHeatmap(liveEntries, HEATMAP_DAYS), [liveEntries]);
+  const now = Date.now();
+  const liveEntries = useMemo(() => recordedJournal(entries, now), [entries, now]);
+  const monthEntries = useMemo(() => liveEntries.filter(entry => entry.timestamp >= periodStart('30d', now)), [liveEntries, now]);
+  const heatmap = useMemo(() => buildHeatmap(liveEntries, HEATMAP_DAYS, now), [liveEntries, now]);
   const recorded = useMemo(() => aggregateRecordedQuantities(monthEntries), [monthEntries]);
   const usageDays = useMemo(() => usageStreak(liveEntries), [liveEntries]);
   const cleanDays = useMemo(() => cleanStreak(liveEntries, Date.now()), [liveEntries]);
@@ -36,7 +38,9 @@ export function HistoryDashboard({ entries }: { entries: ConsumptionEntry[]; bat
     return result;
   }, [heatmap]);
 
-  const visibleWeeks = weeks.slice(-12);
+  // The first partial calendar week must not disappear; the label counts exactly the rendered dates.
+  const visibleWeeks = weeks;
+  const activityCount = heatmap.cells.reduce((sum, cell) => sum + cell.count, 0);
   const totalEntries = liveEntries.length;
   const totalEntries30d = monthEntries.length;
 
@@ -69,7 +73,7 @@ export function HistoryDashboard({ entries }: { entries: ConsumptionEntry[]; bat
             <Activity className="h-3.5 w-3.5" aria-hidden="true" />
             Активность · 12 недель
           </p>
-          <p className="text-caption text-usnee-text3">{formatCountRu(totalEntries, RECORD_FORMS)}</p>
+          <p className="text-caption text-usnee-text3">{formatCountRu(activityCount, RECORD_FORMS)}</p>
         </div>
         <div className="flex gap-1 overflow-x-auto pb-1" role="img" aria-label="Тепловая карта активности по дням">
           {visibleWeeks.map((week, wi) => (
@@ -103,7 +107,7 @@ export function HistoryDashboard({ entries }: { entries: ConsumptionEntry[]; bat
           <div className="divide-y divide-usnee-borderSubtle">
             {recorded.map(item => (
               <div key={item.id} className="space-y-1 py-2 text-body-sm">
-                <span className="font-semibold text-usnee-text2">{item.label}</span>
+                <span className="font-semibold text-usnee-text2 [overflow-wrap:anywhere]">{item.label}</span>
                 {item.byUnit.length > 0 && (
                   <div className="flex flex-wrap gap-x-3 gap-y-1 font-bold tabular-nums">
                     {item.byUnit.map(({ unit, total }) => <span key={unit}>{total.toLocaleString('ru-RU', { maximumSignificantDigits: 15 })} {unit}</span>)}

@@ -11,6 +11,20 @@ export interface UpdateState {
   snoozedUntil: number;
 }
 
+const SNOOZE_KEY = 'usnee-pwa:update-later-until';
+function readSnooze(): number {
+  try {
+    const until = Number(sessionStorage.getItem(SNOOZE_KEY));
+    return Number.isFinite(until) && until > Date.now() ? until : 0;
+  } catch { return 0; }
+}
+function persistSnooze(until: number) {
+  try {
+    if (until) sessionStorage.setItem(SNOOZE_KEY, String(until));
+    else sessionStorage.removeItem(SNOOZE_KEY);
+  } catch { /* The in-memory deadline still works in this document. */ }
+}
+
 let state: UpdateState = { available: false, snoozedUntil: 0 };
 const listeners = new Set<() => void>();
 let applier: (() => Promise<void>) | null = null;
@@ -41,16 +55,20 @@ function emit(): void {
 }
 
 export function markUpdateAvailable(): void {
-  state = { ...state, available: true, snoozedUntil: 0 };
+  const current = state.snoozedUntil > Date.now() ? state.snoozedUntil : 0;
+  state = { available: true, snoozedUntil: Math.max(current, readSnooze()) };
   emit();
 }
 
 export function snoozeUpdate(ms: number): void {
-  state = { ...state, snoozedUntil: Date.now() + ms };
+  const snoozedUntil = Date.now() + ms;
+  persistSnooze(snoozedUntil);
+  state = { ...state, snoozedUntil };
   emit();
 }
 
 export function clearUpdate(): void {
+  persistSnooze(0);
   state = { available: false, snoozedUntil: 0 };
   emit();
 }

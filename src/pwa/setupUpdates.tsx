@@ -6,7 +6,8 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { UpdateBanner } from './UpdateBanner';
-import { markUpdateAvailable, setUpdateApplier } from './updateGate';
+import { hasUnsavedFormWork } from './formBusy';
+import { getUpdateState, markUpdateAvailable, setUpdateApplier } from './updateGate';
 
 let mounted = false;
 
@@ -14,10 +15,20 @@ export function setupPwaUpdates(): void {
   if (typeof document === 'undefined') return;
   if (import.meta.env.DEV) return;
 
+  let alreadyActivated = false;
   const updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
       markUpdateAvailable();
+    },
+    onNeedReload() {
+      // Another tab can activate the worker; it must not discard this tab's live input.
+      if (hasUnsavedFormWork() || getUpdateState().snoozedUntil > Date.now()) {
+        alreadyActivated = true;
+        markUpdateAvailable();
+        return;
+      }
+      window.location.reload();
     },
     onOfflineReady() {
       // Молча: offline-ready — это про статику, а не про синк. Статусы
@@ -27,7 +38,8 @@ export function setupPwaUpdates(): void {
 
   setUpdateApplier(async () => {
     // skipWaiting у waiting worker + перезагрузка этой вкладки.
-    await updateSW(true);
+    if (alreadyActivated) window.location.reload();
+    else await updateSW(true);
   });
 
   if (mounted) return;

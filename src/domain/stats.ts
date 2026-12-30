@@ -1,6 +1,7 @@
 import type { ConsumptionEntry } from '../types';
 import { SUBSTANCES } from '../constants/substances';
 import { startOfDay } from '../utils/date';
+import { recordedJournal } from './reporting';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -144,6 +145,12 @@ export interface HeatmapData {
   weeks: number;
 }
 
+const shiftCalendarDay = (timestamp: number, days: number) => {
+  const date = new Date(startOfDay(timestamp));
+  date.setDate(date.getDate() + days);
+  return date.getTime();
+};
+
 /** Построить heatmap-сетку для N последних дней, сгруппированных по неделям (пн–вс). */
 export function buildHeatmap(
   entries: ConsumptionEntry[],
@@ -151,9 +158,9 @@ export function buildHeatmap(
   now = Date.now()
 ): HeatmapData {
   const today = startOfDay(now);
-  const start = today - (days - 1) * DAY;
+  const start = shiftCalendarDay(today, -(days - 1));
   const dayCounts = new Map<number, number>();
-  for (const entry of entries) {
+  for (const entry of recordedJournal(entries, now)) {
     const day = startOfDay(entry.timestamp);
     if (day < start || day > today) continue;
     dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
@@ -175,25 +182,23 @@ export function buildHeatmap(
   }
 
   const cells: HeatmapCell[] = [];
-  for (let d = start; d <= today; d += DAY) {
+  for (let d = start; d <= today; d = shiftCalendarDay(d, 1)) {
     const count = dayCounts.get(d) ?? 0;
     cells.push({ date: d, count, intensity: intensity(count) });
   }
 
   // Align to weeks: pad start backwards to Monday
   const startWeekday = new Date(start).getDay() || 7; // 1=Mon..7=Sun
-  const padStart = start - (startWeekday - 1) * DAY;
-  const totalDays = Math.round((today - padStart) / DAY) + 1;
-  const weeks = Math.ceil(totalDays / 7);
+  const padStart = shiftCalendarDay(start, -(startWeekday - 1));
 
   // Pad cells with empty days at beginning
   const padded: HeatmapCell[] = [];
-  for (let d = padStart; d < start; d += DAY) {
+  for (let d = padStart; d < start; d = shiftCalendarDay(d, 1)) {
     padded.push({ date: d, count: 0, intensity: 0 });
   }
   padded.push(...cells);
 
-  return { cells: padded, maxCount, weeks };
+  return { cells: padded, maxCount, weeks: Math.ceil(padded.length / 7) };
 }
 
 // ─── Calendar week count (for WeeklySummaryCard) ─────────────────────
@@ -205,10 +210,6 @@ export function getCalendarWeekEntries(
 ): ConsumptionEntry[] {
   const today = new Date(now);
   const weekday = today.getDay() || 7; // 1=Mon..7=Sun
-  const monday = startOfDay(now) - (weekday - 1) * DAY;
-  const sunday = monday + 6 * DAY;
-  return entries.filter((entry) => {
-    const day = startOfDay(entry.timestamp);
-    return day >= monday && day <= sunday;
-  });
+  const monday = shiftCalendarDay(now, -(weekday - 1));
+  return recordedJournal(entries, now).filter(entry => entry.timestamp >= monday);
 }
