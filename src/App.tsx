@@ -43,6 +43,14 @@ async function prepareAccountSync(signal: AbortSignal) {
   return true;
 }
 
+function RoutePending({ label }: { label: string }) {
+  return (
+    <div className="press-route-pending" role="status" aria-label={label}>
+      <span className="hidden" aria-hidden="true">{label}…</span>
+    </div>
+  );
+}
+
 function App({ telegramSync = false, initialSyncConsent = false }: { telegramSync?: boolean; initialSyncConsent?: boolean }) {
   const [dbReady, setDbReady] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
@@ -132,8 +140,17 @@ function App({ telegramSync = false, initialSyncConsent = false }: { telegramSyn
 
   if (!dbReady) {
     return (
-      <div className="flex h-full items-center justify-center bg-usnee-bg" role="status" aria-label="Загрузка">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-usnee-accent border-t-transparent" />
+      <div className="press-launch flex h-full items-center justify-center bg-usnee-bg" role="status" aria-label="Загрузка">
+        <div className="press-launch-mark hidden" aria-hidden="true">
+          <svg width="130" height="56" viewBox="0 0 130 56" fill="none" stroke="currentColor" focusable="false">
+            <path d="M2 28Q65 -24 128 28Q65 80 2 28Z" />
+            <circle cx="65" cy="28" r="23" strokeDasharray="1 3" />
+            <path d="M59 21v9a6 6 0 0 0 12 0v-9" strokeWidth="3" />
+          </svg>
+          <b>USNEE</b>
+          <span>Загрузка…</span>
+        </div>
+        <div aria-hidden="true" className="press-launch-spinner h-8 w-8 animate-spin rounded-full border-2 border-usnee-accent border-t-transparent" />
       </div>
     );
   }
@@ -156,10 +173,10 @@ function App({ telegramSync = false, initialSyncConsent = false }: { telegramSyn
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/add/bulk" element={<BulkAdd />} />
-        <Route path="/add" element={<Suspense fallback={<div role="status" aria-label="Загрузка записи" />}><AddEntry /></Suspense>} />
+        <Route path="/add" element={<Suspense fallback={<RoutePending label="Загрузка записи" />}><AddEntry /></Suspense>} />
         <Route path="/history" element={<History />} />
         <Route path="/stats" element={<Stats />} />
-        <Route path="/progress" element={<Suspense fallback={<div role="status" aria-label="Загрузка выписки" />}><Progress /></Suspense>} />
+        <Route path="/progress" element={<Suspense fallback={<RoutePending label="Загрузка выписки" />}><Progress /></Suspense>} />
         <Route path="/learn" element={<Learn />} />
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/safety" element={<Safety />} />
