@@ -547,6 +547,13 @@ export function QuickRecordScreen() {
             <Button variant="secondary" onClick={() => setLeaveOpen(false)}>
               Остаться
             </Button>
+            <Button variant="ghost" onClick={() => {
+              clearFormDraft('quick-record');
+              setDraft(null);
+              returnToPrevious();
+            }}>
+              Удалить черновик и выйти
+            </Button>
           </div>
         }
       >

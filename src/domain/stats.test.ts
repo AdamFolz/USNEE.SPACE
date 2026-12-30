@@ -161,6 +161,21 @@ describe('buildHeatmap', () => {
     expect(todayCell?.intensity).toBeGreaterThan(0);
   });
 
+  it('keeps 84 local calendar days through clock changes, excluding future and cancelled records', () => {
+    const now = new Date(2026, 10, 4, 12).getTime();
+    const first = new Date(now); first.setDate(first.getDate() - 83); first.setHours(0, 0, 0, 0);
+    const outside = new Date(first); outside.setDate(outside.getDate() - 1);
+    const current = entry('present', 'demo', now);
+    const rows = [entry('first', 'demo', first.getTime()), current, entry('old', 'demo', outside.getTime()),
+      entry('future', 'demo', now + 60_000), { ...entry('reversed', 'demo', now), reversedAt: now }];
+    const result = buildHeatmap(rows, 84, now);
+    expect(result.cells.reduce((s, c) => s + c.count, 0)).toBe(2);
+    expect(result.cells.find(c => c.date === first.getTime())?.count).toBe(1);
+    expect(new Set(result.cells.map(c => new Date(c.date).toLocaleDateString())).size).toBe(result.cells.length);
+    expect(result.cells.every(c => new Date(c.date).getHours() === 0)).toBe(true);
+    expect(result.cells.filter(c => c.date >= first.getTime())).toHaveLength(84);
+  });
+
   it('assigns intensity 0 for empty days', () => {
     const now = new Date(2026, 8, 2, 18).getTime();
     const heatmap = buildHeatmap([], 7, now);
@@ -177,6 +192,10 @@ describe('buildHeatmap', () => {
 });
 
 describe('getCalendarWeekEntries', () => {
+  it('does not turn a future mark in this calendar week into a historical count', () => {
+    const now = new Date(2026, 8, 2, 12).getTime();
+    expect(getCalendarWeekEntries([entry('valid', 'demo', now), entry('future', 'demo', now + 60_000)], now).map(e => e.id)).toEqual(['valid']);
+  });
   it('returns only entries in current calendar week (Mon-Sun)', () => {
     const wednesday = new Date(2026, 8, 2, 18).getTime(); // Wed Sep 2
     const monday = new Date(2026, 7, 31, 12).getTime(); // Mon Aug 31

@@ -62,12 +62,13 @@ export function UpdateBanner() {
     >
       <div className="pointer-events-auto w-full max-w-md rounded-card border border-usnee-border bg-usnee-surface p-4 shadow-hero">
         <p className="text-body-md font-semibold text-usnee-text">Доступна новая версия</p>
-        {blockedByDraft ? (
+        {blockedByDraft && (
           <p className="mt-1 text-body-sm text-usnee-text2">
-            У тебя незавершённая запись. Сохрани её или откажись от черновика, затем снова нажми «Обновить».
+            У тебя незавершённая запись. Можешь вернуться к ней и обновиться позже.
           </p>
-        ) : (
-          <div className="mt-3 flex gap-2">
+        )}
+        <div className="mt-3 flex gap-2">
+          {!blockedByDraft && (
             <button
               type="button"
               onClick={onUpdate}
@@ -75,15 +76,15 @@ export function UpdateBanner() {
             >
               Обновить
             </button>
-            <button
-              type="button"
-              onClick={() => snoozeUpdate(LATER_SNOOZE_MS)}
-              className="big-tap rounded-lg border border-usnee-border px-4 text-body-sm text-usnee-text2"
-            >
-              Позже
-            </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            onClick={() => { setBlockedByDraft(false); snoozeUpdate(LATER_SNOOZE_MS); }}
+            className="big-tap rounded-lg border border-usnee-border px-4 text-body-sm text-usnee-text2"
+          >
+            Позже
+          </button>
+        </div>
       </div>
     </div>
   );

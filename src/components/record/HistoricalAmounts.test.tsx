@@ -17,8 +17,9 @@ const row = (label: string) => screen.getByText(label, { exact: true }).parentEl
 
 describe('recorded quantities (retrospective only)', () => {
   it('uses the displayed 30-day history, excluding out-of-period, future and cancelled records', () => {
-    const entries = [observation('current', 'SYNTH-A', 2, 'мг', NOW - 30 * DAY),
-      observation('older', 'SYNTH-A', 5, 'мг', NOW - 30 * DAY - 1),
+    const start = new Date(NOW); start.setDate(start.getDate() - 29); start.setHours(0, 0, 0, 0);
+    const entries = [observation('current', 'SYNTH-A', 2, 'мг', start.getTime()),
+      observation('older', 'SYNTH-A', 5, 'мг', start.getTime() - 1),
       observation('future', 'SYNTH-A', 6, 'мг', NOW + 1),
       { ...observation('cancelled', 'SYNTH-A', 8, 'мг'), reversedAt: NOW }];
     const before = JSON.stringify(entries);

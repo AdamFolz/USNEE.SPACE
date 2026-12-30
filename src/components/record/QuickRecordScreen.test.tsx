@@ -134,6 +134,10 @@ describe('QuickRecordScreen one-tap save', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Выйти' }));
       fireEvent.click(await screen.findByText('Открыть форму'));
       expect(await screen.findByLabelText('Заметка')).toHaveValue('Нейтральный черновик');
+      fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Удалить черновик и выйти' }));
+      fireEvent.click(await screen.findByText('Открыть форму'));
+      expect(await screen.findByLabelText('Заметка')).toHaveValue('');
       expect(mockedPersist).not.toHaveBeenCalled();
     } finally { clearFormDraft('quick-record'); }
   });

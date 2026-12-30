@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearFormDraft, hasDraftEntries, loadFormDraft, saveFormDraft } from './draftStore';
 import { clearUpdate, getUpdateState, markUpdateAvailable, snoozeUpdate, subscribeUpdate } from './updateGate';
 import { hasUnsavedFormWork } from './formBusy';
@@ -44,5 +44,19 @@ describe('pwa draft/update gate', () => {
     unsubscribe();
     markUpdateAvailable();
     expect(ticks).toBe(2);
+  });
+  it('keeps Later in this tab across a fresh document and expires on time', async () => {
+    markUpdateAvailable();
+    snoozeUpdate(60_000);
+    const deadline = getUpdateState().snoozedUntil;
+    vi.resetModules();
+    const next = await import('./updateGate');
+    next.markUpdateAvailable();
+    expect(next.getUpdateState().snoozedUntil).toBe(deadline);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(deadline + 1);
+    try {
+      next.markUpdateAvailable();
+      expect(next.getUpdateState().snoozedUntil).toBe(0);
+    } finally { clock.mockRestore(); }
   });
 });

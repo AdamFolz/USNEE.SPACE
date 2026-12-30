@@ -26,5 +26,8 @@ describe('PWA update banner', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Обновить' }));
     expect(apply).not.toHaveBeenCalled();
     expect(screen.getByText(/незавершённая запись/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Позже' }));
+    expect(screen.queryByText(/Доступна новая версия/)).not.toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
   });
 });
