@@ -25,6 +25,16 @@ describe('Learn', () => {
     expect(screen.getByText('Открой «Новая запись»')).toBeInTheDocument();
   });
 
+  it('does not call combinations nonfatal or offer a safe dose', async () => {
+    renderLearn();
+    await userEvent.click(screen.getByRole('tab', { name: 'Смеси' }));
+    expect(screen.getByText(/Ни одно сочетание нельзя считать безопасным/)).toBeVisible();
+    expect(screen.queryByText(/не смертельно/i)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Восстановление' }));
+    expect(screen.getByText(/Безопасную дозу после перерыва определить нельзя/)).toBeVisible();
+    expect(screen.queryByText(/половина привычной/i)).not.toBeInTheDocument();
+  });
+
   it('expands a lesson and shows its steps', async () => {
     renderLearn();
     expect(screen.queryByText('Сеть не нужна для записи')).not.toBeInTheDocument();

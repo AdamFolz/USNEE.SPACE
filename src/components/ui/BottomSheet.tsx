@@ -175,7 +175,7 @@ export function BottomSheet({
               {title}
             </h2>
             {description && (
-              <p id={descriptionId} className="mt-1 text-body-sm text-usnee-text2">
+              <p id={descriptionId} className="mt-1 [overflow-wrap:anywhere] text-body-sm text-usnee-text2">
                 {description}
               </p>
             )}

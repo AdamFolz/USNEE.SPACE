@@ -1,4 +1,5 @@
 import { accountKey } from '../integrations/account';
+import { decryptData } from './crypto';
 /**
  * Экспорт/импорт данных USNEE — единственный бэкап пользователя.
  *
@@ -238,6 +239,24 @@ export function serializeExport(file: ExportFile): string {
 }
 
 // ---------- Импорт ----------
+
+/** A protected export is itself JSON. Inspect its envelope, never guess from a parse error. */
+export async function readBackupImport(text: string): Promise<ExportFile | null> {
+  const payload = text.replace(/^\uFEFF/, '');
+  let parsed: unknown;
+  try { parsed = JSON.parse(payload); } catch { throw new Error('Файл повреждён или не является JSON'); }
+  if (isRecord(parsed) && parsed.format === 'usnee-export-aes') {
+    if (parsed.v !== 1) throw new Error('Неподдерживаемая версия защищённой копии');
+    const password = window.prompt('Файл зашифрован. Введи пароль:');
+    if (!password) return null;
+    try {
+      parsed = JSON.parse(await decryptData(payload, password));
+    } catch {
+      throw new Error('Не удалось расшифровать файл: неверный пароль или файл повреждён');
+    }
+  }
+  return parseBackupImport(parsed);
+}
 
 /** Валидация и нормализация файла. Бросает понятную ошибку — UI показывает её как есть. */
 export function parseBackupImport(parsed: unknown): ExportFile {

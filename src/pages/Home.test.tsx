@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Batch, ConsumptionEntry } from '../types';
+import type { Batch, ConsumptionEntry, TimerState } from '../types';
 import { ToastProvider } from '../components/ui/Toast';
 import { persistPreparedRecord } from '../services/recordPersistence';
 import Home from './Home';
@@ -13,7 +13,7 @@ const homeState = vi.hoisted(() => ({
   data: {} as any,
   transport: false,
   snapshot: { entryIds: [] as string[], records: [] as unknown[], operations: [] as unknown[] },
-  store: { timers: [], updateSettings: vi.fn(), refreshEntries: vi.fn(), setLastRecordContext: vi.fn(), settings: { syncConsent: false, syncReconciled: false } }
+  store: { timers: [] as TimerState[], updateSettings: vi.fn(), refreshEntries: vi.fn(), setLastRecordContext: vi.fn(), settings: { syncConsent: false, syncReconciled: false } }
 }));
 
 vi.mock('../integrations/account', async (importOriginal) => {
@@ -83,6 +83,7 @@ beforeEach(() => {
   homeState.store.settings = { syncConsent: false, syncReconciled: false };
   homeState.snapshot = { entryIds: [], records: [], operations: [] };
   homeState.store.refreshEntries.mockClear();
+  homeState.store.timers = [];
   homeState.data = {
     status: 'ready', entries: [entry], activeBatch: batch, activeSleep: null, activeCheckIn: null,
     errors: {}, reload: vi.fn(), hasLoadedOnce: true
@@ -90,6 +91,17 @@ beforeEach(() => {
 });
 
 describe('Home', () => {
+  it('only shows a saved NORS deadline, not a stale database check-in as active monitoring', () => {
+    homeState.data.activeCheckIn = { checkInInterval: 5, status: 'active' };
+    const { unmount } = renderHome();
+    expect(screen.queryByText(/Локальный таймер проверки/)).not.toBeInTheDocument();
+    unmount();
+    homeState.store.timers = [{ id: 'nors-test', type: 'nors', startedAt: Date.now() - 600_000, durationMinutes: 5, alarmAt: Date.now() - 300_000, active: true, label: 'NORS' }];
+    renderHome();
+    expect(screen.getByText('НОРС · только на экране безопасности')).toBeVisible();
+    expect(screen.getByText('Срок проверки прошёл')).toBeVisible();
+  });
+
   it('does not overlay the diary with a storage persistence advisory', () => {
     Object.assign(homeState.store.settings, { storagePersistDenied: true, storagePersistNoticeDismissed: false });
     renderHome();
@@ -167,7 +179,7 @@ describe('Home', () => {
     homeState.data = { ...homeState.data, entries: [], activeBatch: null };
     renderHome();
     expect(screen.getByText('Пока пусто')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Сделать первую запись/ })).toBeInTheDocument();
+    expect(screen.getByText(/сделать первую запись/)).toBeInTheDocument();
     expect(screen.queryByText('Партии пока нет')).not.toBeInTheDocument();
     expect(screen.queryByText('Записей пока нет')).not.toBeInTheDocument();
     expect(screen.queryByText('Сводка')).not.toBeInTheDocument();
@@ -177,7 +189,7 @@ describe('Home', () => {
     homeState.data = { ...homeState.data, entries: [] };
     renderHome();
     expect(screen.getByText((_, element) => element?.tagName === 'P' && element.textContent?.trim() === '13 мл')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Сделать первую запись/ })).toBeInTheDocument();
+    expect(screen.getByText(/сделать первую запись/)).toBeInTheDocument();
   });
 
   it('renders offline and low-batch states', () => {
@@ -189,10 +201,9 @@ describe('Home', () => {
     expect(screen.getByText('Работа без сети')).toBeInTheDocument();
   });
 
-  it('navigates to Quick Record from the primary action', async () => {
+  it('leaves record creation to the central navigation action', () => {
     renderHome();
-    await userEvent.click(screen.getAllByRole('button', { name: /Записать/ })[0]);
-    expect(screen.getByTestId('location')).toHaveTextContent('/add');
+    expect(screen.queryByRole('button', { name: 'Записать' })).toBeNull();
   });
 
   it('repeats the last entry in one tap', async () => {
@@ -255,7 +266,7 @@ describe('P14: local home overview preference', () => {
     checkbox.focus();
     await user.keyboard(' ');
     expect(screen.queryByRole('heading', { name: 'Сводка' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Записать' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Экстренно' })).toBeVisible();
     expect(screen.getByRole('button', { name: /Последняя запись:.*Открыть журнал/ })).toBeVisible();
     expect(homeState.data.entries).toEqual([entry]);
@@ -309,7 +320,7 @@ describe('P14: local home overview preference', () => {
       await user.click(checkbox);
       expect(screen.queryByRole('heading', { name: 'Сводка' })).not.toBeInTheDocument();
       expect(screen.getByText(/Сохранять настройку не удалось/)).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Записать' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Повторить' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Экстренно' })).toBeVisible();
     } finally { read.mockRestore(); write.mockRestore(); }
   });

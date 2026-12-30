@@ -326,7 +326,7 @@ export default function Learn() {
               <p className="mt-2 text-body-sm text-usnee-text2">{item.text}</p>
             </Surface>
           ))}
-          <h3 className="pt-2 text-caption uppercase text-usnee-text3">Осторожно, не смертельно, но неприятно</h3>
+          <h3 className="pt-2 text-caption uppercase text-usnee-text3">Ни одно сочетание нельзя считать безопасным</h3>
           {cautionMixes.map((item) => (
             <Surface key={item.id} className="p-4">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -447,7 +447,7 @@ export default function Learn() {
             <div className="flex items-start gap-3">
               <Clock3 className="mt-0.5 h-5 w-5 shrink-0 text-usnee-info" aria-hidden="true" />
               <p className="text-caption text-usnee-text2">
-                Цифры — справочные, средние по пероральному приёму. Твой способ употребления и доза двигают их сильно: смотри вкладку «Способы».
+                Справочные значения не определяют безопасность, концентрацию вещества в организме или момент окончания действия.
                 Пик — время максимальной концентрации, T½ — период полувыведения из плазмы.
               </p>
             </div>

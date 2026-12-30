@@ -5,7 +5,7 @@ import {
   addMonths,
   subMonths,
   startOfMonth,
-  endOfMonth,
+  endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval,
   isSameMonth,
   getDay
@@ -42,9 +42,13 @@ function getDayStart(ts: number): number {
   return d.getTime();
 }
 
-function Calendar() {
+type JournalView = { records: ConsumptionEntry[]; day: Date | null; select: (day: Date | null) => void };
+
+function Calendar({ journal }: { journal?: JournalView } = {}) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [entries, setEntries] = useState<ConsumptionEntry[]>([]);
+  const [loaded, setEntries] = useState<ConsumptionEntry[]>([]);
+  const entries = journal?.records ?? loaded;
+  const embedded = Boolean(journal);
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -57,8 +61,8 @@ function Calendar() {
     const current = ++loadRequest.current;
     setLoading(true);
     setLoadError(false);
-    const start = startOfMonth(currentMonth).getTime();
-    const end = endOfMonth(currentMonth).getTime();
+    const start = startOfWeek(startOfMonth(currentMonth), { weekStartsOn: 1 }).getTime();
+    const end = endOfWeek(endOfMonth(currentMonth), { weekStartsOn: 1 }).getTime();
     try {
       const data = await getEntriesBetween(start, end);
       if (current !== loadRequest.current) return;
@@ -73,6 +77,7 @@ function Calendar() {
       }
     } catch {
       if (current !== loadRequest.current) return;
+      setSelectedDay(null);
       setEntries([]);
       setLoadError(true);
     } finally {
@@ -81,13 +86,14 @@ function Calendar() {
   }, [currentMonth]);
 
   useEffect(() => {
+    if (embedded) return;
     void loadEntries();
     window.addEventListener('usnee:restored', loadEntries);
     return () => {
       invalidateLoad();
       window.removeEventListener('usnee:restored', loadEntries);
     };
-  }, [invalidateLoad, loadEntries]);
+  }, [embedded, invalidateLoad, loadEntries]);
 
   const calendarDays = useMemo(() => {
     const start = startOfMonth(currentMonth);
@@ -142,14 +148,8 @@ function Calendar() {
     return { backgroundColor: hexToRgba(info.color, alpha) };
   };
 
-  const getDayLabel = (day: Date) => {
-    const dayStart = day.getTime();
-    const info = dayCounts.get(dayStart);
-    if (!info || info.count === 0) return 'трезвый день';
-    if (info.count === 1) return 'лёгкий';
-    if (info.count <= 3) return 'средний';
-    return 'жёсткий';
-  };
+  const monthCount = useMemo(() => embedded ? 0 :
+    entries.filter(entry => isSameMonth(entry.timestamp, currentMonth)).length, [embedded, entries, currentMonth]);
 
   const selectedDayEntries = useMemo(() => {
     if (!selectedDay) return [];
@@ -176,37 +176,66 @@ function Calendar() {
 
   const weekDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
+  const year = currentMonth.getFullYear();
+  const years = useMemo(() => {
+    const values = new Set([year, new Date().getFullYear()]);
+    for (const entry of entries) values.add(new Date(entry.timestamp).getFullYear());
+    return [...values].sort((a, b) => b - a);
+  }, [year, entries]);
+  const activeDay = journal?.day;
+  useEffect(() => {
+    if (activeDay) setCurrentMonth(month => isSameMonth(month, activeDay) ? month : startOfMonth(activeDay));
+  }, [activeDay]);
+  const changeMonth = (next: Date) => {
+    journal?.select(null);
+    setCurrentMonth(startOfMonth(next));
+  };
+  const today = getDayStart(Date.now());
   const monthTitle = format(currentMonth, 'LLLL yyyy', { locale: ru });
 
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center gap-2 pr-14">
+      <div className="flex items-center gap-1">
         <button
-          onClick={() => setCurrentMonth((m) => subMonths(m, 1))}
+          onClick={() => changeMonth(subMonths(currentMonth, 1))}
           aria-label="Предыдущий месяц"
-          className="shrink-0 rounded-lg bg-usnee-surface p-2 text-usnee-text2 transition-colors hover:text-usnee-text active:scale-95"
+          className="min-h-11 min-w-11 shrink-0 rounded-lg bg-usnee-surface p-3 text-usnee-text2 transition-colors hover:text-usnee-text active:scale-95"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
+        <span className="sr-only">{monthTitle}</span>
+        <select aria-label="Месяц" className="min-h-11 min-w-0 flex-1 rounded-lg bg-usnee-surface px-1 text-base capitalize max-[350px]:text-sm"
+          value={currentMonth.getMonth()} onChange={event => changeMonth(new Date(year, Number(event.target.value), 1))}>
+          {Array.from({ length: 12 }, (_, i) =>
+            <option key={i} value={i}>{format(new Date(year, i, 1), 'LLLL', { locale: ru })}</option>)}
+        </select>
+        <select aria-label="Год" className="min-h-11 rounded-lg bg-usnee-surface px-1 text-base"
+          value={year} onChange={event => changeMonth(new Date(Number(event.target.value), currentMonth.getMonth(), 1))}>
+          {years.map(value => <option key={value}>{value}</option>)}
+        </select>
         <button
-          onClick={() => setCurrentMonth((m) => addMonths(m, 1))}
+          onClick={() => changeMonth(addMonths(currentMonth, 1))}
           aria-label="Следующий месяц"
-          className="shrink-0 rounded-lg bg-usnee-surface p-2 text-usnee-text2 transition-colors hover:text-usnee-text active:scale-95"
+          className="min-h-11 min-w-11 shrink-0 rounded-lg bg-usnee-surface p-3 text-usnee-text2 transition-colors hover:text-usnee-text active:scale-95"
         >
           <ChevronRight className="h-5 w-5" />
         </button>
-        <h1 className="min-w-0 flex-1 truncate pl-1 text-2xl font-bold capitalize text-usnee-text">{monthTitle}</h1>
       </div>
 
-      {loading ? (
+      {!embedded && loading ? (
         <div className="flex justify-center py-12">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-usnee-accent border-t-transparent" />
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="rounded-lg bg-usnee-surface p-4 text-center">
+          Не удалось прочитать записи.
+          <button type="button" className="mt-2 min-h-11 w-full rounded-lg bg-usnee-surface2" onClick={loadEntries}>Повторить</button>
         </div>
       ) : (
         <>
           {/* Weekday headers */}
-          <div className="grid grid-cols-7 gap-2">
+          <div className="grid grid-cols-7 gap-1">
             {weekDays.map((wd) => (
               <div key={wd} className="text-center text-xs font-medium text-usnee-text2">
                 {wd}
@@ -215,20 +244,22 @@ function Calendar() {
           </div>
 
           {/* Calendar grid */}
-          <div className="grid grid-cols-7 gap-2">
+          <div className="grid grid-cols-7 gap-1">
             {calendarDays.map((day) => {
               const isCurrentMonth = isSameMonth(day, currentMonth);
               const dayStyle = getDayStyle(day);
-              const hasEntries = dayCounts.has(day.getTime()) && (dayCounts.get(day.getTime())?.count || 0) > 0;
+              const hasEntries = dayCounts.has(day.getTime());
 
               return (
                 <button
                   key={day.toISOString()}
                   type="button"
-                  onClick={() => setSelectedDay(day)}
+                  aria-current={today === day.getTime() ? 'date' : undefined}
+                  aria-pressed={journal ? journal.day?.getTime() === day.getTime() : undefined}
+                  onClick={() => journal ? journal.select(day) : setSelectedDay(day)}
                   aria-label={`${format(day, 'd MMMM yyyy', { locale: ru })}${hasEntries ? ', есть записи' : ', записей нет'}`}
-                  className={`relative flex aspect-square items-center justify-center rounded-lg text-sm font-medium transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${
-                    isCurrentMonth ? 'text-usnee-text' : 'text-usnee-text2/50'
+                  className={`relative flex min-h-10 aria-[pressed=true]:ring-2 aria-[pressed=true]:ring-usnee-focus aria-[current=date]:underline items-center justify-center rounded-lg text-sm font-medium transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${
+                    isCurrentMonth ? 'text-usnee-text' : 'text-usnee-text2'
                   }`}
                   style={dayStyle}
                 >
@@ -241,64 +272,14 @@ function Calendar() {
             })}
           </div>
 
-          {/* Legend */}
-          <div className="rounded-lg bg-usnee-surface p-3">
-            <div className="flex flex-wrap items-center gap-3 text-xs text-usnee-text2">
-              <div className="flex items-center gap-1.5">
-                <div className="h-4 w-4 rounded bg-usnee-surface2" />
-                <span>0 — трезвый день</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="h-4 w-4 rounded bg-usnee-accent/30" />
-                <span>1 — лёгкий</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="h-4 w-4 rounded bg-usnee-accent/60" />
-                <span>2-3 — средний</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="h-4 w-4 rounded bg-usnee-accent" />
-                <span>4+ — жёсткий</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Summary */}
-          <div className="rounded-lg bg-usnee-surface p-4 text-center">
-            {loadError ? (
-              <>
-                <p className="text-sm text-usnee-danger">Календарь не прочитался. Данные на устройстве, попробуй ещё раз.</p>
-                <button
-                  type="button"
-                  onClick={() => loadEntries()}
-                  className="mt-3 min-h-11 w-full rounded-lg border border-usnee-border bg-usnee-surface2 px-4 text-sm font-semibold text-usnee-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
-                >
-                  Повторить
-                </button>
-              </>
-            ) : (
-              <p className="text-sm text-usnee-text2">
-                {entries.length === 0
-                  ? 'Месяц чистый. Или ты просто забыл записывать?'
-                  : `${formatCountRu(entries.length, RECORD_FORMS)} за этот месяц. ${
-                      entries.length > 15 ? 'Импрессивно.' : 'Умеренно.'
-                    }`}
-              </p>
-            )}
-            {!loadError && entries.length === 0 && (
-              <a
-                href="#/add"
-                className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-usnee-border bg-usnee-surface2 px-4 text-sm font-semibold text-usnee-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
-              >
-                Записать день
-              </a>
-            )}
-          </div>
+          {!embedded && <p className="text-center text-sm text-usnee-text2">
+            {monthCount ? formatCountRu(monthCount, RECORD_FORMS) + ' за месяц' : 'За месяц нет записей'}
+          </p>}
         </>
       )}
 
       {/* Day detail modal */}
-      {selectedDay && (
+      {selectedDay && !loading && !loadError && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-usnee-void/80 p-4 sm:items-center">
           <div
             role="dialog"
@@ -313,9 +294,7 @@ function Calendar() {
                   {format(selectedDay, 'dd MMMM', { locale: ru })}
                 </h3>
                 <p className="text-xs text-usnee-text2">
-                  {selectedDayEntries.length > 0
-                    ? `${formatCountRu(selectedDayEntries.length, RECORD_FORMS)} — ${getDayLabel(selectedDay)}`
-                    : 'Трезвый день. Красава.'}
+                  {formatCountRu(selectedDayEntries.length, RECORD_FORMS)}
                 </p>
               </div>
               <button

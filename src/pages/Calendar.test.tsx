@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { endOfMonth, startOfMonth } from 'date-fns';
 import { getEntriesBetween, getInjectionSites } from '../utils/db';
 import type { ConsumptionEntry } from '../types';
 import { Calendar } from './Calendar';
@@ -57,8 +56,8 @@ describe('Calendar', () => {
     );
     expect(screen.getByRole('button', { name: /^15\b/ })).toBeInTheDocument();
     expect(mockedBetween).toHaveBeenCalledWith(
-      startOfMonth(new Date(2026, 8, 1)).getTime(),
-      endOfMonth(new Date(2026, 8, 1)).getTime()
+      new Date(2026, 7, 31).getTime(),
+      new Date(2026, 9, 4, 23, 59, 59, 999).getTime()
     );
   });
 
@@ -79,7 +78,7 @@ describe('Calendar', () => {
 
     fireEvent.click(day15);
     expect(screen.getByText('15 сентября')).toBeInTheDocument();
-    expect(screen.getByText('1 запись — лёгкий')).toBeInTheDocument();
+    expect(screen.getByText('1 запись')).toBeInTheDocument();
     expect(screen.getByText('Мефедрон')).toBeInTheDocument();
     // Место инъекции видно в дне так же, как в Журнале.
     expect(screen.getByText('левое плечо')).toBeInTheDocument();
@@ -99,11 +98,35 @@ describe('Calendar', () => {
     expect(screen.getByText('SYNTH-LABEL')).toBeInTheDocument();
     expect(screen.getByText('Место вне справочника')).toBeInTheDocument();
   });
+  it('includes adjacent midnight without adding it to this month', async () => {
+    const timestamp = new Date(2026, 7, 31).getTime();
+    mockedBetween.mockImplementation(async (start, end) => timestamp >= start && timestamp <= end
+      ? [{ ...base, id: 'edge', timestamp }] : []);
+    render(<Calendar />);
+    await flush();
+    expect(screen.getByText('За месяц нет записей')).toBeVisible();
+    expect(screen.getByRole('button', { name: /31 августа 2026, есть записи/ })).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Предыдущий месяц'));
+    await flush();
+    expect(screen.getByText('1 запись за месяц')).toBeVisible();
+    expect(screen.getByRole('button', { name: /31 августа 2026, есть записи/ })).toBeVisible();
+  });
+
+  it('offers retry instead of empty days on read failure', async () => {
+    mockedBetween.mockRejectedValueOnce(new Error('read')).mockResolvedValue([]);
+    render(<Calendar />);
+    await flush();
+    expect(screen.queryByLabelText(/записей нет/)).toBeNull();
+    fireEvent.click(screen.getByText('Повторить'));
+    await flush();
+    expect(screen.getByText('За месяц нет записей')).toBeVisible();
+  });
+
   it('empty month does not crash and shows neutral summary', async () => {
     mockedBetween.mockResolvedValue([]);
     render(<Calendar />);
     await flush();
-    expect(screen.getByText(/Месяц чистый/)).toBeInTheDocument();
+    expect(screen.getByText(/За месяц нет записей/)).toBeInTheDocument();
     const day15 = screen.getByRole('button', { name: /^15\b/ });
     expect(day15.querySelector('span')).toBeNull();
     expect(day15.style.backgroundColor).toBe('rgb(30, 30, 30)');

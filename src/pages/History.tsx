@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { EditFactsFields } from '../components/record/EditFactsFields';
+import { initialFacts, changedFacts, type EditFacts } from '../domain/entryEdit';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { format, isSameDay, startOfDay } from 'date-fns';
+import { ru } from 'date-fns/locale';
+import { Calendar } from './Calendar';
 import { Pencil, Search, Trash2, X } from 'lucide-react';
 import type { EntrySyncRecord } from '../contracts';
 import type { Batch, ConsumptionEntry, SiteZoneId } from '../types';
@@ -36,6 +40,16 @@ export function History() {
   const [siteNames, setSiteNames] = useState<Record<string, string>>({});
   const [siteZones, setSiteZones] = useState<Record<string, SiteZoneId>>({});
   const [zoneFilter, setZoneFilter] = useState<HistoryZone | null>(null);
+  const [day, setDay] = useState<Date | null>(null);
+  const dayTitle = useRef<HTMLHeadingElement>(null);
+  const focusDay = useRef(false);
+  useEffect(() => {
+    if (focusDay.current && !loading && dayTitle.current) {
+      focusDay.current = false;
+      dayTitle.current.focus({ preventScroll: true });
+      dayTitle.current.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [day, loading]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [searchNotes, setSearchNotes] = useState(false);
@@ -52,17 +66,23 @@ export function History() {
   }, [closeSearch]);
   const [editing, setEditing] = useState<ConsumptionEntry | null>(null);
   const [deleteEntry, setDeleteEntry] = useState<ConsumptionEntry | null>(null);
+  const [facts, setFacts] = useState<EditFacts | null>(null);
+  const saving = useRef(false);
   const [editTime, setEditTime] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const setLastRecordContext = useAppStore((state) => state.setLastRecordContext);
 
+  const latestLoad = useRef(0);
+  const invalidateLoad = useCallback(() => { latestLoad.current++; }, []);
   const load = useCallback(async () => {
+    const request = ++latestLoad.current;
     setLoading(true);
     setError('');
     try {
       const [records, sync, batchList, siteList] = await Promise.all([getEntries(), getEntrySyncRecords(), getBatches(), getInjectionSites()]);
       const sorted = [...records].sort((a, b) => b.timestamp - a.timestamp);
+      if (request !== latestLoad.current) return sorted;
       setEntries(sorted.filter(entry => !entry.reversedAt));
       setBatches(batchList);
       setSyncById(Object.fromEntries(sync.map((item) => [item.entityId, item])));
@@ -74,10 +94,10 @@ export function History() {
       setReadFailed(false);
       return sorted;
     } catch {
-      setReadFailed(true);
+      if (request === latestLoad.current) setReadFailed(true);
       return [];
     } finally {
-      setLoading(false);
+      if (request === latestLoad.current) setLoading(false);
     }
   }, []);
 
@@ -87,28 +107,56 @@ export function History() {
       void load();
     };
     window.addEventListener('usnee:sync-changed', refresh);
-    return () => window.removeEventListener('usnee:sync-changed', refresh);
-  }, [load]);
+    window.addEventListener('usnee:restored', refresh);
+    return () => {
+      invalidateLoad();
+      window.removeEventListener('usnee:sync-changed', refresh);
+      window.removeEventListener('usnee:restored', refresh);
+    };
+  }, [load, invalidateLoad]);
 
   // Место инъекции хранится ссылкой (entry.siteId) на справочник точек — подпись уже в siteNames.
 
   const openEdit = (entry: ConsumptionEntry) => {
+    setError('');
+    setFacts(initialFacts(entry));
     setEditing(entry);
     setEditTime(toLocalDateTime(entry.timestamp));
     setEditNotes(entry.notes ?? '');
   };
 
   const saveEdit = async () => {
-    if (!editing || busy) return;
+    if (!editing || !facts || busy || saving.current) return;
+    const timestamp = editTime === toLocalDateTime(editing.timestamp)
+      ? editing.timestamp : new Date(editTime).getTime();
+    if (!Number.isFinite(timestamp) || timestamp > Date.now() + 300_000 || toLocalDateTime(timestamp) !== editTime) {
+      setError('Проверь дату и время записи.');
+      return;
+    }
+    saving.current = true;
     setBusy(true);
     setError('');
     try {
-      await updateEntryDetailsTransaction(editing.id, new Date(editTime).getTime(), editNotes);
+      const { local } = changedFacts(editing, facts);
+      if (!Object.keys(local).length && timestamp === editing.timestamp && editNotes === (editing.notes ?? '')) {
+        setEditing(null);
+        return;
+      }
+      await updateEntryDetailsTransaction(editing.id, timestamp, editNotes, {facts, expectedUpdatedAt:editing.updatedAt});
+      if (day) {
+        focusDay.current = true;
+        setDay(startOfDay(timestamp));
+      }
       setEditing(null);
       await load();
-    } catch {
-      setError('Не удалось сохранить изменения. Исходная запись не потеряна.');
+    } catch (reason) {
+      const code = reason instanceof Error ? reason.message : '';
+      setError(code === 'EDIT_AMOUNT' ? 'Проверь количество и единицу.' :
+        code === 'EDIT_SUBSTANCE' ? 'Укажи название вещества.' :
+        code === 'EDIT_STALE' ? 'Запись уже изменилась. Сверь изменения перед повторной правкой.' :
+        'Не удалось сохранить изменения. Введённые данные остались в форме.');
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -132,34 +180,23 @@ export function History() {
     }
   };
 
-  const zoneEntries = useMemo(() => {
-    const matching = zoneFilter ? entries.filter(entry => entryHistoryZone(entry, siteZones) === zoneFilter) : entries;
-    return matching.length ? matching : entries;
-  }, [entries, siteZones, zoneFilter]);
+  const periodEntries = useMemo(() => day ? entries.filter(e => isSameDay(e.timestamp,day)) : entries, [entries,day]);
   const normalizedQuery = normalizeSearch(query);
-  const visibleEntries = useMemo(() => !normalizedQuery ? zoneEntries : zoneEntries.filter(entry =>
+  const searched = useMemo(() => !normalizedQuery ? periodEntries : periodEntries.filter(entry =>
     normalizeSearch(recordedName(entry)).includes(normalizedQuery) ||
     (searchNotes && normalizeSearch(entry.notes ?? '').includes(normalizedQuery))
-  ), [zoneEntries, normalizedQuery, searchNotes]);
+  ), [periodEntries, normalizedQuery, searchNotes]);
+  const visibleEntries = useMemo(() => zoneFilter
+    ? searched.filter(entry => entryHistoryZone(entry, siteZones) === zoneFilter) : searched,
+    [searched, siteZones, zoneFilter]);
+  const availableCount = zoneFilter ? periodEntries.filter(e=>entryHistoryZone(e,siteZones)===zoneFilter).length : periodEntries.length;
   const content = useMemo(() => {
     if (loading) {
       return <div role="status" className="h-40 animate-pulse rounded-card bg-usnee-surface motion-reduce:animate-none" />;
     }
     if (readFailed) return null;
-    if (!entries.length) {
-      return (
-        <Surface className="p-6 text-center">
-          <p className="display text-title-md">Пока пусто</p>
-          <p className="mt-1 text-body-sm text-usnee-text2">Первая запись — как первая строка. Дальше будет проще.</p>
-          <Link
-            to="/add"
-            className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-usnee-border bg-usnee-surface2 px-4 text-body-sm font-bold text-usnee-text transition-colors hover:border-usnee-borderStrong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
-          >
-            Сделать запись
-          </Link>
-        </Surface>
-      );
-    }
+    if (day && !visibleEntries.length) return <p role="status">За этот день нет записей</p>;
+    if (!entries.length) return <Surface className="p-6 text-center">Пока пусто</Surface>;
     if (normalizedQuery && !visibleEntries.length) {
       return (
         <Surface className="p-4 text-center">
@@ -168,6 +205,7 @@ export function History() {
         </Surface>
       );
     }
+    const currentYear = new Date().getFullYear();
     return (
       <div className="space-y-3">
         {visibleEntries.map((entry) => {
@@ -214,12 +252,13 @@ export function History() {
                   className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
                   aria-label={`Открыть запись: ${substance}`}
                 >
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-body-md font-bold">{substance}</span>
-                    <span className="shrink-0 text-caption tabular-nums text-usnee-text3">{formatDateTime(entry.timestamp)}</span>
+                  <span className="flex w-full flex-wrap items-baseline justify-between gap-x-2">
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere] text-body-md font-bold">{substance}</span>
+                    <span className="shrink-0 text-caption tabular-nums text-usnee-text3">{new Date(entry.timestamp).getFullYear() === currentYear
+                      ? formatDateTime(entry.timestamp) : format(entry.timestamp, 'dd MMM yyyy, HH:mm', { locale: ru })}</span>
                   </span>
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate text-caption tabular-nums text-usnee-text2">
+                  <span className="flex w-full flex-wrap items-center justify-between gap-2">
+                    <span className="min-w-0 [overflow-wrap:anywhere] text-caption tabular-nums text-usnee-text2">
                       {entry.dose} {entry.doseUnit} · {entry.methodName || entry.methodId}
                       {recordedSite ? ` · ${recordedSite}` : ''}
                     </span>
@@ -254,23 +293,38 @@ export function History() {
         })}
       </div>
     );
-  }, [entries, visibleEntries, loading, readFailed, syncById, siteNames, normalizedQuery]);
+  }, [day, entries, visibleEntries, loading, readFailed, syncById, siteNames, normalizedQuery]);
 
   const eyebrow = loading ? 'Загрузка…' : readFailed ? 'Данные недоступны' : formatCountRu(entries.length, RECORD_FORMS);
   const notice = readFailed && !loading ? 'Не удалось прочитать локальную историю' : error;
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className={day ? "space-y-4 pb-20" : "space-y-4 pb-8"}>
       <TopBar title="Журнал" eyebrow={eyebrow} />
-      {notice && (
+      {notice && !editing && (
         <InlineNotice tone="danger" title="Ошибка">
           {notice}
         </InlineNotice>
       )}
       {readFailed && !loading && <Button variant="secondary" className="w-full" onClick={() => void load()}>Повторить загрузку</Button>}
-      {!readFailed && entries.length > 0 && <HistoryDashboard entries={entries} batches={batches} />}
-      {!loading && !readFailed && !error && <RecordedZoneMap entries={entries} siteZones={siteZones} selected={zoneFilter} onSelect={setZoneFilter} />}
-      {!loading && !readFailed && !error && entries.length > 0 && (
+      {!readFailed && <div hidden={loading}>
+        <Calendar journal={{ records: entries, day, select: value => {
+          closeSearch();
+          setZoneFilter(null);
+          focusDay.current = Boolean(value);
+          setDay(value);
+        } }} />
+      </div>}
+      {!loading && !readFailed && day && (
+        <div className="flex items-center justify-between gap-2">
+          <h2 ref={dayTitle} tabIndex={-1} aria-live="polite" className="scroll-mb-44 min-[360px]:scroll-mb-52 font-bold">{format(day, 'd MMMM yyyy', { locale: ru })}</h2>
+          <Button variant="ghost" onClick={() => setDay(null)}>Все даты</Button>
+        </div>
+      )}
+      {!day && !loading && !readFailed && !error && searched.some(e => entryHistoryZone(e, siteZones) !== 'unknown') && <RecordedZoneMap entries={searched} siteZones={siteZones} selected={zoneFilter} onSelect={setZoneFilter} />}
+      {zoneFilter && !loading && !readFailed && !visibleEntries.length &&
+        <Button onClick={()=>setZoneFilter(null)}>Сбросить фильтр зоны</Button>}
+      {!loading && !readFailed && !error && !day && entries.length > 0 && (
         searchOpen ? (
           <Surface className="space-y-2 p-3">
             <div className="flex items-center gap-2">
@@ -289,7 +343,7 @@ export function History() {
             </label>
             <div className="flex flex-wrap items-center justify-between gap-1">
               <p role="status" className="text-body-sm text-usnee-text2">
-                {normalizedQuery ? `Найдено: ${visibleEntries.length} из ${zoneEntries.length}` : zoneFilter ? 'По всем датам выбранной зоны' : 'По всем датам'}
+                {normalizedQuery ? `Найдено: ${visibleEntries.length} из ${availableCount}` : zoneFilter ? 'По всем датам выбранной зоны' : 'По всем датам'}
               </p>
               {query && <Button variant="ghost" size="sm" onClick={() => setQuery('')}>Очистить запрос</Button>}
             </div>
@@ -301,6 +355,7 @@ export function History() {
         )
       )}
       {content}
+      {!day && !loading && !readFailed && entries.length > 0 && <HistoryDashboard entries={entries} batches={batches} />}
       <BottomSheet open={Boolean(selected)} onClose={() => setSelected(null)} title="Запись">
         {selected && (
           <div className="space-y-3">
@@ -310,16 +365,18 @@ export function History() {
       </BottomSheet>
       <BottomSheet
         open={Boolean(editing)}
-        onClose={() => setEditing(null)}
+        onClose={() => { if (!busy) { setEditing(null); setError(''); } }}
         title="Изменить запись"
-        description="Количество и вещество в этой фазе не изменяются."
-        footer={
+        description={editing ? `${recordedName(editing).slice(0, 40)} · ${editing.dose} ${editing.doseUnit}` : undefined}
+        footer={<>
+          {error && <p role="alert" className="mb-2 text-sm text-usnee-danger">{error}</p>}
           <Button loading={busy} className="w-full" onClick={saveEdit}>
             Сохранить изменения
           </Button>
-        }
+        </>}
       >
-        <div className="space-y-4">
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
+          {editing && facts && <EditFactsFields entry={editing} draft={facts} change={next => { setFacts(next); setError(''); }} />}
           <label className="block text-body-sm font-bold" htmlFor="history-time">
             Время
           </label>
@@ -327,8 +384,8 @@ export function History() {
             id="history-time"
             type="datetime-local"
             value={editTime}
-            onChange={(event) => setEditTime(event.target.value)}
-            className="min-h-12 w-full rounded-lg bg-usnee-bg px-3"
+            onChange={(event) => { setEditTime(event.target.value); setError(''); }}
+            className="block min-h-12 w-full min-w-0 max-w-full rounded-lg bg-usnee-bg px-3 text-base"
           />
           <label className="block text-body-sm font-bold" htmlFor="history-note">
             Заметка
@@ -338,9 +395,9 @@ export function History() {
             rows={4}
             value={editNotes}
             onChange={(event) => setEditNotes(event.target.value)}
-            className="w-full rounded-lg bg-usnee-bg p-3"
+            className="w-full rounded-lg bg-usnee-bg p-3 text-base"
           />
-        </div>
+        </fieldset>
       </BottomSheet>
       <Dialog
         open={Boolean(deleteEntry)}

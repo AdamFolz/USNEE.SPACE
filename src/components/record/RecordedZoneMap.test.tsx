@@ -36,11 +36,11 @@ describe('RecordedZoneMap: retrospective states', () => {
     const onSelect = vi.fn();
     render(<RecordedZoneMap entries={[demo('one', { siteId: 'a' }), demo('two')]} siteZones={{ a: 'forearms' }} selected={null} onSelect={onSelect} />);
     const user = userEvent.setup();
-    const right = region().getByRole('button', { name: 'Справа' });
-    await user.click(right);
-    expect(right).toHaveAttribute('aria-pressed', 'true');
-    await user.click(region().getByRole('button', { name: 'Приблизить' }));
-    expect(region().getByRole('button', { name: 'Обычный вид' })).toHaveAttribute('aria-pressed', 'true');
+    const toggle=region().getByRole('button',{name:'Скрыть схему'});
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded','false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded','true');
     expect(onSelect).not.toHaveBeenCalled();
     await user.click(region().getByRole('button', { name: /Без определённой зоны 1 запись/ }));
     expect(onSelect).toHaveBeenCalledWith('unknown');

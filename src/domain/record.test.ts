@@ -7,7 +7,9 @@ const batch: Batch = { id: 'b1', substanceId: 'meph', name: '№014', totalWeigh
 const entry: ConsumptionEntry = { id: 'e1', substanceId: 'meph', methodId: 'inject', timestamp: draft.occurredAt - 10 * 60_000, dose: 1, doseUnit: 'мл', methodDetails: {}, alone: true, createdAt: 1, updatedAt: 1 };
 
 describe('record domain', () => {
-  it('normalizes comma and repeated decimal separators', () => expect(normalizeAmountInput('1,2.3')).toBe('1.23'));
+  it('accepts a decimal comma', () => expect(parseRecordAmount('1,2', 'мг').value).toBe(1.2));
+  it.each(['1,2.3', '1e2', '0x10', '1-2', '1 2', '1мг', '−2'])('rejects ambiguous %s', value =>
+    expect(parseRecordAmount(value, 'мг').valid).toBe(false));
   it('keeps scientific notation intact (BUG-004: 1e5 must not become 15)', () => expect(normalizeAmountInput('1e5')).toBe('1e5'));
   it('keeps leading minus intact so validation can reject it (BUG-004: -10 must not become 10)', () => expect(normalizeAmountInput('-10')).toBe('-10'));
   it.each(['', '0', '-2'])('rejects invalid amount %s', (value) => expect(parseRecordAmount(value, 'мг').valid).toBe(false));

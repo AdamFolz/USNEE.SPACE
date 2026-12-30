@@ -1,24 +1,22 @@
-import { BarChart3, FlaskConical, ListPlus, ShieldCheck } from 'lucide-react';
+import { FlaskConical, ListPlus, ShieldCheck } from 'lucide-react';
 import { cx, Surface } from '../ui';
 
 export interface QuickActionGridProps {
   onBatch: () => void;
-  onAnalytics: () => void;
   onSafety: () => void;
   onBulk: () => void;
 }
 
 const actions = [
   ['Партии', FlaskConical, 'batch'] as const,
-  ['Выписка', BarChart3, 'analytics'] as const,
   ['Экстренно', ShieldCheck, 'safety'] as const,
   ['Пачкой', ListPlus, 'bulk'] as const
 ];
 
 export function QuickActionGrid(props: QuickActionGridProps) {
-  const callbacks = { batch: props.onBatch, analytics: props.onAnalytics, safety: props.onSafety, bulk: props.onBulk };
+  const callbacks = { batch: props.onBatch, safety: props.onSafety, bulk: props.onBulk };
   return (
-    <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-4" data-testid="home-quick-actions">
+    <div className="grid grid-cols-3 gap-2" data-testid="home-quick-actions">
       {actions.map(([label, Icon, key]) => (
         <button
           key={key}

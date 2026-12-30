@@ -1,4 +1,4 @@
-import { Clock3, Plus, Repeat } from 'lucide-react';
+import { Clock3, Repeat } from 'lucide-react';
 import type { ConsumptionEntry } from '../../types';
 import { SUBSTANCES } from '../../constants/substances';
 import { formatTime } from '../../utils/date';
@@ -11,7 +11,6 @@ export interface LastEntryCardProps {
   substanceName: string;
   now: number;
   onOpenHistory: () => void;
-  onCreate: () => void;
   onRepeat?: () => void;
   repeating?: boolean;
 }
@@ -21,7 +20,6 @@ export function LastEntryCard({
   substanceName,
   now,
   onOpenHistory,
-  onCreate,
   onRepeat,
   repeating
 }: LastEntryCardProps) {
@@ -30,11 +28,7 @@ export function LastEntryCard({
       <Surface className="p-5">
         <p className="text-caption uppercase tracking-[.16em] text-usnee-text3">Последняя запись</p>
         <h2 className="display mt-2 text-title-lg">Пока пусто</h2>
-        <p className="mt-1 text-body-sm text-usnee-text2">Первая запись — как первая строка. Дальше будет проще.</p>
-        <Button className="mt-4 w-full" onClick={onCreate}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Сделать первую запись
-        </Button>
+        <p className="mt-1 text-body-sm text-usnee-text2">Нажми «+» внизу, чтобы сделать первую запись.</p>
       </Surface>
     );
   }
@@ -80,10 +74,6 @@ export function LastEntryCard({
             Повторить
           </Button>
         )}
-        <Button variant="secondary" className="flex-1" onClick={onCreate}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Записать
-        </Button>
       </div>
     </Surface>
   );

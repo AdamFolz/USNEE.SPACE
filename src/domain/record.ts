@@ -31,19 +31,15 @@ const MAX_AMOUNT = 100_000;
 const MAX_MASS_MG = 100_000; // 100 г в мг
 
 export function normalizeAmountInput(input: string): string {
-  const withDot = input.replace(',', '.');
-  // BUG-004: если ввод уже валидное число (в т.ч. научная нотация 1e5),
-  // сохраняем как есть — не вырезаем символы regex'ом (1e5 не должен стать 15).
-  if (withDot && Number.isFinite(Number(withDot))) return withDot;
-  // Иначе вычищаем до цифр и точки, схлопывая повторные разделители.
-  const normalized = withDot.replace(/[^\d.]/g, '');
-  const [whole = '', ...fractions] = normalized.split('.');
-  return fractions.length ? `${whole}.${fractions.join('')}` : whole;
+  return input.trim().replace(',', '.');
 }
 
 export function parseRecordAmount(input: string, unit: string, concentrationMgMl?: number): AmountResult {
   if (input.trim().startsWith('-')) return { valid: false, error: 'Введи количество больше нуля' };
   const normalized = normalizeAmountInput(input);
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)) {
+    return { valid: false, error: 'Введи число с одной запятой или точкой либо целое число' };
+  }
   const value = Number(normalized);
   if (!normalized || !Number.isFinite(value) || value <= 0) return { valid: false, error: 'Введи количество больше нуля' };
   // Разовая доза больше 100 000 в любой единице (или масса больше 100 г) — мусорный ввод:

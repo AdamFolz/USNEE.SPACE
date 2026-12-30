@@ -3,40 +3,30 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { AlertTriangle, Phone, Heart, Wind, ChevronDown, ChevronUp, Play, Square, CheckCircle, Siren, Shield, UserPlus, Timer, Volume2 } from 'lucide-react';
 import { NorsSession, TimerState, Substance } from '../types';
 import { SUBSTANCES } from '../constants/substances';
-import { addNors } from '../utils/db';
+import { OVERDOSE_SIGNS } from '../constants/knowledge';
+import { addNors, getNorsSessions } from '../utils/db';
 import { trackEvent } from '../integrations/analytics';
 import { useAppStore } from '../stores/appStore';
 import {
   DEFAULT_EMERGENCY_NUMBER,
+  getTrustedContactNumber,
   EMERGENCY_NUMBER_REGION_NOTE_RU,
 } from '../contracts/safety';
+import { EmergencyCallAction, TrustedContactAction } from '../components/sos';
 
 const NORS_INTERVALS = [5, 10, 15, 30];
 
-const OVERDOSE_SIGNS = [
-  'Сонливость / невозможность разбудить',
-  'Замедленное или остановившееся дыхание',
-  'Синие губы или ногти',
-  'Холодная и/или бледная кожа',
-  'Рвота или позывы',
-  'Сильно суженные зрачки ("пинпоинт")',
-];
-
 const naloxoneSteps = (number: string) => [
-  'Проверь сознание и дыхание. Если не дышит — начни СЛР.',
-  'Положи на бок (recovery position), чтобы не подавиться рвотой.',
-  'Распрыскай налоксон в нос (1-2 дозы).',
-  'Повторяй каждые 2-3 минуты, если нет реакции.',
-  `Вызови ${number} и НЕ ОСТАВЛЯЙ одного.`,
+  `Вызови ${number} при подозрении на передозировку.`,
+  'Проверь сознание и дыхание. Если нормального дыхания нет — начни СЛР по указаниям диспетчера.',
+  'Если человек без сознания, но дышит нормально, положи на бок и контролируй дыхание.',
+  'При подозрении на опиоидную передозировку применяй налоксон по инструкции к препарату.',
+  'Не оставляй человека одного даже после улучшения.',
 ];
 
 const helpFriendSteps = (number: string) => [
-  'Проверь дыхание: вдохи редкие? Храп? Остановка?',
-  'Положи на бок, слегка запрокинув голову.',
-  'Если есть налоксон — используй немедленно.',
-  `Набери ${number}. Скажи: "передозировка, нужна скорая".`,
-  'Не убирайся, не прячь вещи. Жизнь важнее.',
-  'Не оставляй одного до приезда скорой.',
+  `Набери ${number}. Скажи: «Подозрение на передозировку, нужна скорая».`,
+  ...naloxoneSteps(number).slice(1),
 ];
 
 function formatTime(ms: number): string {
@@ -78,20 +68,24 @@ function vibrateDevice(pattern: number | number[] = [300, 200, 300]) {
 
 export default function Safety() {
   trackEvent('safety_opened');
-  const { addTimer, removeTimer, settings } = useAppStore();
-  // Single source for the emergency number (DECISIONS.md 03.12.2026):
-  // user-configured contact wins, otherwise the regional default 112.
-  const emergencyNumber = settings?.emergencyContact?.trim() || DEFAULT_EMERGENCY_NUMBER;
+  const { addTimer, removeTimer, settings, timers } = useAppStore();
+  // A personal contact must never replace access to emergency services.
+  const emergencyNumber = DEFAULT_EMERGENCY_NUMBER;
+  const trustedContact = getTrustedContactNumber(settings?.emergencyContact);
 
   // --- NORS state ---
   const [norsInterval, setNorsInterval] = useState<number>(10);
-  const [norsSession, setNorsSession] = useState<NorsSession | null>(null);
-  const [norsCountdown, setNorsCountdown] = useState<number>(0);
-  const [norsPromptOpen, setNorsPromptOpen] = useState(false);
-  const [norsEmergencyOpen, setNorsEmergencyOpen] = useState(false);
-  const norsPromptStartRef = useRef<number>(0);
-  const norsTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const norsWatchRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [norsSession, setNorsSession] = useState<NorsSession | null>(() => {
+    const timer = (timers ?? []).filter(t => t.type === 'nors' && t.active).sort((a, b) => b.startedAt - a.startedAt)[0];
+    return timer ? { id: timer.id, startedAt: timer.startedAt, checkInInterval: timer.durationMinutes,
+      lastCheckIn: timer.alarmAt - timer.durationMinutes * 60_000, status: 'active' } : null;
+  });
+  const [norsCountdown, setNorsCountdown] = useState(() => norsSession ? norsSession.lastCheckIn + norsSession.checkInInterval * 60_000 - Date.now() : 0);
+  const norsPromptOpen = !!norsSession && norsCountdown <= 0 && norsCountdown > -120_000;
+  const norsEmergencyOpen = !!norsSession && norsCountdown <= -120_000;
+  const norsStageRef = useRef('idle');
+  const [norsError, setNorsError] = useState(false);
+  const startingRef = useRef(false);
 
   // --- Overdose checklist ---
   // Back must never acknowledge a check-in or dismiss an emergency by leaving the route.
@@ -100,7 +94,7 @@ export default function Safety() {
     : undefined, [norsPromptOpen, norsEmergencyOpen]);
   const [checkedSigns, setCheckedSigns] = useState<Record<number, boolean>>({});
   const checkedCount = Object.values(checkedSigns).filter(Boolean).length;
-  const showOverdoseBanner = checkedCount >= 3;
+  const showOverdoseBanner = checkedCount > 0;
 
   // --- Substance timer ---
   const [selectedSubstance, setSelectedSubstance] = useState<Substance | null>(null);
@@ -126,6 +120,9 @@ export default function Safety() {
 
   // --- NORS logic ---
   const startNors = useCallback(async () => {
+    if (startingRef.current || norsSession) return;
+    startingRef.current = true;
+    setNorsError(false);
     const now = Date.now();
     const id = `nors-${now}`;
     const session: NorsSession = {
@@ -135,11 +132,9 @@ export default function Safety() {
       lastCheckIn: now,
       status: 'active',
     };
-    await addNors(session);
+    try { await addNors(session); } catch { setNorsError(true); return; } finally { startingRef.current = false; }
     setNorsSession(session);
     setNorsCountdown(norsInterval * 60 * 1000);
-    setNorsPromptOpen(false);
-    setNorsEmergencyOpen(false);
 
     const timer: TimerState = {
       id,
@@ -151,84 +146,53 @@ export default function Safety() {
       label: 'NORS',
     };
     addTimer(timer);
-  }, [norsInterval, addTimer]);
+  }, [norsInterval, addTimer, norsSession]);
 
   const stopNors = useCallback(() => {
-    if (norsTimerRef.current) clearInterval(norsTimerRef.current);
-    if (norsWatchRef.current) clearInterval(norsWatchRef.current);
-    norsTimerRef.current = null;
-    norsWatchRef.current = null;
     if (norsSession) {
       removeTimer(norsSession.id);
+      void getNorsSessions().then(rows => addNors({ ...(rows.find(row => row.id === norsSession.id) ?? norsSession), status: 'ended' })).catch(() => setNorsError(true));
     }
     setNorsSession(null);
     setNorsCountdown(0);
-    setNorsPromptOpen(false);
-    setNorsEmergencyOpen(false);
+    norsStageRef.current = 'idle';
   }, [norsSession, removeTimer]);
 
   const checkInNors = useCallback(() => {
     if (!norsSession) return;
     const now = Date.now();
     const updated: NorsSession = { ...norsSession, lastCheckIn: now, status: 'checked' };
+    addTimer({ id: updated.id, type: 'nors', startedAt: updated.startedAt,
+      durationMinutes: updated.checkInInterval, alarmAt: now + updated.checkInInterval * 60_000,
+      active: true, label: 'NORS' });
     setNorsSession(updated);
-    addNors(updated);
-    setNorsPromptOpen(false);
-    setNorsEmergencyOpen(false);
-    setNorsCountdown(norsSession.checkInInterval * 60 * 1000);
+    void getNorsSessions().then(rows => addNors({ ...rows.find(row => row.id === updated.id), ...updated })).catch(() => setNorsError(true));
+    setNorsCountdown(updated.checkInInterval * 60_000);
+    norsStageRef.current = 'idle';
+  }, [norsSession, addTimer]);
+
+  // One absolute deadline; no guarantee of executing while the screen is closed.
+  useEffect(() => {
+    if (!norsSession) return;
+    const tick = () => {
+      const remaining = norsSession.lastCheckIn + norsSession.checkInInterval * 60_000 - Date.now();
+      setNorsCountdown(remaining);
+      const stage = remaining <= -120_000 ? 'overdue' : remaining <= 0 ? 'prompt' : 'idle';
+      if (stage !== norsStageRef.current && stage !== 'idle') {
+        playBeep();
+        vibrateDevice(stage === 'overdue' ? [1000, 500, 1000] : [500, 300, 500]);
+      }
+      norsStageRef.current = stage;
+    };
+    tick();
+    const interval = setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', tick); };
   }, [norsSession]);
 
-  // NORS countdown + watch for prompt
-  useEffect(() => {
-    if (!norsSession || norsSession.status === 'ended') return;
-
-    const tick = () => {
-      const now = Date.now();
-      const nextCheck = norsSession.lastCheckIn + norsSession.checkInInterval * 60 * 1000;
-      const remaining = nextCheck - now;
-      setNorsCountdown(Math.max(0, remaining));
-
-      if (remaining <= 0 && !norsPromptOpen && !norsEmergencyOpen) {
-        setNorsPromptOpen(true);
-        norsPromptStartRef.current = now;
-        playBeep();
-        vibrateDevice([500, 300, 500, 300, 500]);
-      }
-    };
-
-    tick();
-    norsTimerRef.current = setInterval(tick, 1000);
-    return () => {
-      if (norsTimerRef.current) clearInterval(norsTimerRef.current);
-    };
-  }, [norsSession, norsPromptOpen, norsEmergencyOpen]);
-
-  // NORS emergency watch (2 min after prompt)
-  useEffect(() => {
-    if (!norsPromptOpen || norsEmergencyOpen) return;
-    const check = () => {
-      const elapsed = Date.now() - norsPromptStartRef.current;
-      if (elapsed > 120000) {
-        setNorsEmergencyOpen(true);
-        setNorsPromptOpen(false);
-        playBeep();
-        vibrateDevice([1000, 500, 1000, 500, 1000]);
-      }
-    };
-    norsWatchRef.current = setInterval(check, 1000);
-    return () => {
-      if (norsWatchRef.current) clearInterval(norsWatchRef.current);
-    };
-  }, [norsPromptOpen, norsEmergencyOpen]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (norsTimerRef.current) clearInterval(norsTimerRef.current);
-      if (norsWatchRef.current) clearInterval(norsWatchRef.current);
-      if (subTimerRef.current) clearInterval(subTimerRef.current);
-      if (breathTimerRef.current) clearInterval(breathTimerRef.current);
-    };
+  useEffect(() => () => {
+    if (subTimerRef.current) clearInterval(subTimerRef.current);
+    if (breathTimerRef.current) clearInterval(breathTimerRef.current);
   }, []);
 
   // --- Substance timer ---
@@ -312,7 +276,6 @@ export default function Safety() {
   const subPeakMs = selectedSubstance && selectedSubstance.peakHours
     ? selectedSubstance.peakHours * 60 * 60 * 1000
     : 0;
-  const isOpioid = selectedSubstance?.category === 'opioids';
 
   return (
     <div className="min-h-screen bg-usnee-bg text-usnee-text pb-24">
@@ -326,6 +289,11 @@ export default function Safety() {
       </div>
 
       <div className="px-4 space-y-4">
+        <section aria-label="Экстренные вызовы" className="space-y-3">
+          <EmergencyCallAction />
+          <TrustedContactAction contact={trustedContact} />
+        </section>
+
         {/* 1. NORS */}
         <div className="bg-usnee-danger/10 border border-usnee-danger/35 rounded-lg p-4">
           <div className="flex items-start gap-3 mb-3">
@@ -333,11 +301,13 @@ export default function Safety() {
             <div>
               <h2 className="font-bold text-lg text-usnee-text">NORS / Never Use Alone</h2>
               <p className="text-usnee-text2 text-sm mt-1">
-                Большинство фатальных передозировок происходит в одиночку — рядом нет никого, кто позвонит в скорую. Не будь один во время действия.
+                Если человек один, помощь может прийти слишком поздно. Таймер не заменяет наблюдение другим человеком или экстренную службу.
               </p>
             </div>
           </div>
 
+          <p className="text-sm text-usnee-text-secondary mb-3">Сигнал работает только на открытом экране безопасности; в фоне не гарантирован. Помощь автоматически не вызывается.</p>
+          {norsError && <p role="alert" className="text-sm text-usnee-danger mb-3">Не удалось сохранить состояние проверки. Не полагайся на таймер как на наблюдение.</p>}
           {!norsSession ? (
             <>
               <div className="flex gap-2 mb-3 flex-wrap">
@@ -403,6 +373,7 @@ export default function Safety() {
             Признаки передозировки
           </h2>
 
+          <p className="text-sm mb-3">Отсутствие отметок не исключает передозировку. При подозрении на опасное состояние не жди нескольких признаков.</p>
           <div className="space-y-2 mb-3">
             {OVERDOSE_SIGNS.map((sign, i) => (
               <label
@@ -424,9 +395,9 @@ export default function Safety() {
 
           {showOverdoseBanner && (
             <div className="bg-usnee-danger text-white rounded-lg p-4 mb-3 animate-pulse">
-              <div className="font-bold text-lg mb-2">Это передозировка.</div>
+              <div className="font-bold text-lg mb-2">Возможна передозировка или другое опасное состояние.</div>
               <div className="text-sm mb-3">
-                Набирай {emergencyNumber}. Положи на бок. Не оставляй одного. Нет времени на стыд — есть время на действия.
+                Набирай {emergencyNumber}. Проверь дыхание и следуй указаниям диспетчера. Если без сознания, но дышит нормально, положи на бок. Не оставляй одного.
               </div>
               <a
                 href={`tel:${emergencyNumber}`}
@@ -458,9 +429,6 @@ export default function Safety() {
             </a>
           )}
 
-          {emergencyNumber === DEFAULT_EMERGENCY_NUMBER && (
-            <p className="mt-2 text-xs text-usnee-text3 text-center">{EMERGENCY_NUMBER_REGION_NOTE_RU}</p>
-          )}
         </div>
 
         {/* 3. Naloxone */}
@@ -470,7 +438,7 @@ export default function Safety() {
             Naloxone (Налоксон)
           </h2>
           <p className="text-sm text-usnee-text-secondary mb-3">
-            Лекарство, которое реверсирует опиоидную передозировку. Доступно бесплатно в harm reduction программах. Не панацея, но шанс.
+            Налоксон может временно восстановить дыхание при опиоидной передозировке. Он не устраняет действие других веществ и не заменяет экстренную помощь. Доступность зависит от региона.
           </p>
 
           <div className="space-y-2 mb-3">
@@ -497,6 +465,7 @@ export default function Safety() {
             Таймер действия вещества
           </h2>
 
+          <p className="text-sm text-usnee-text-secondary mb-3">Таймер не определяет безопасность, концентрацию вещества или момент окончания его действия.</p>
           <div className="mb-3">
             <select
               value={selectedSubstance?.id || ''}
@@ -526,12 +495,7 @@ export default function Safety() {
                 <span className="text-usnee-text-secondary">Общая длительность:</span>
                 <span>{selectedSubstance.durationHours || '?'} ч</span>
               </div>
-              {isOpioid && (
-                <div className="flex justify-between">
-                  <span className="text-usnee-text-secondary">Ломка (привычка):</span>
-                  <span>через ~{selectedSubstance.halfLifeHours || '?'} ч</span>
-                </div>
-              )}
+
             </div>
           )}
 
@@ -581,7 +545,7 @@ export default function Safety() {
 
           {selectedSubstance?.category === 'opioids' && (
             <div className="mt-3 p-2 bg-usnee-warning/10 border border-usnee-warning/30 rounded-lg text-xs text-usnee-warning">
-              После 3+ дней без употребления толерантность падает. Не начинай с прежней дозы — это классический сценарий передозировки.
+              После перерыва толерантность может снизиться, а риск передозировки опиоидов — вырасти. Безопасную дозу таймер не определяет.
             </div>
           )}
         </div>
@@ -593,7 +557,7 @@ export default function Safety() {
             Дыхательное упражнение
           </h2>
           <p className="text-sm text-usnee-text-secondary mb-4">
-            Паранойя после стимов — нормально. Дыши. Это пройдёт.
+            Дыхательное упражнение не заменяет медицинскую помощь. При боли в груди, судорогах, перегреве, нарушении дыхания или выраженной спутанности звони в экстренную службу.
           </p>
 
           <div className="flex flex-col items-center mb-4">
@@ -695,7 +659,7 @@ export default function Safety() {
             <Volume2 className="w-10 h-10 text-usnee-accent mx-auto mb-3" />
             <h3 className="text-xl font-bold mb-2">Ты в порядке?</h3>
             <p className="text-sm text-usnee-text-secondary mb-4">
-              NORS-таймер работает только пока приложение открыто. Он не вызывает помощь автоматически.
+              NORS-таймер работает только пока приложение открыто на экране безопасности. Он не вызывает помощь автоматически.
             </p>
             <button
               onClick={checkInNors}
@@ -704,8 +668,11 @@ export default function Safety() {
               <CheckCircle className="w-5 h-5" />
               Да, я ОК
             </button>
+            <div className="mt-3">
+              <EmergencyCallAction />
+            </div>
             <p className="text-xs text-usnee-text-secondary mt-2">
-              Осталось: {formatTime(120000 - (Date.now() - norsPromptStartRef.current))}
+              Осталось: {formatTime(120_000 + norsCountdown)}
             </p>
           </div>
         </div>
@@ -716,17 +683,17 @@ export default function Safety() {
         <div className="fixed inset-0 z-50 bg-usnee-void/95 flex items-center justify-center p-4">
           <div className="bg-usnee-surface border border-usnee-danger/50 rounded-lg p-6 max-w-sm w-full text-center">
             <Siren className="w-12 h-12 text-usnee-danger mx-auto mb-4 animate-pulse" />
-            <h3 className="text-2xl font-bold text-usnee-text mb-2">ЭКСТРЕННАЯ СИТУАЦИЯ</h3>
+            <h3 className="text-2xl font-bold text-usnee-text mb-2">Проверка пропущена</h3>
             <p className="text-usnee-text2 mb-4">
-              Пользователь не ответил на NORS-проверку. Возможна передозировка или потеря сознания.
+              Пользователь не ответил на NORS-проверку. Состояние человека неизвестно; таймер не измеряет симптомы и не вызывает помощь.
             </p>
 
             <div className="bg-usnee-danger/10 rounded-lg p-3 mb-4 text-sm text-left">
               <div className="text-usnee-text2 font-bold mb-1">Что делать:</div>
               <div className="text-usnee-text2">1. Немедленно проверь состояние человека.</div>
               <div className="text-usnee-text2">2. Если нет реакции — вызови {emergencyNumber}.</div>
-              <div className="text-usnee-text2">3. Положи на бок, не оставляй одного.</div>
-              <div className="text-usnee-text2">4. Если есть налоксон — используй.</div>
+              <div className="text-usnee-text2">3. Проверь дыхание. Если оно ненормальное — СЛР по указаниям диспетчера; если нормальное, но человек без сознания — на бок. Не оставляй одного.</div>
+              <div className="text-usnee-text2">4. При подозрении на опиоидную передозировку используй налоксон по инструкции.</div>
             </div>
 
             <a
@@ -736,11 +703,9 @@ export default function Safety() {
               <Phone className="w-5 h-5" />
               Позвонить {emergencyNumber}
             </a>
+            <p className="text-xs text-usnee-text3 mb-3">{EMERGENCY_NUMBER_REGION_NOTE_RU}</p>
             <button
-              onClick={() => {
-                setNorsEmergencyOpen(false);
-                stopNors();
-              }}
+              onClick={stopNors}
               className="w-full bg-usnee-danger/10 text-usnee-text2 font-bold py-3 rounded-lg min-h-[48px] transition-all active:scale-95"
             >
               Это ложная тревога — закрыть

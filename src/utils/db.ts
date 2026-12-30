@@ -1,3 +1,4 @@
+import { changedFacts, type EditFacts } from '../domain/entryEdit';
 import { accountKey, ownsStorageKey } from '../integrations/account';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import type { BatchMovement } from '../contracts/batch';
@@ -429,20 +430,24 @@ export async function getBatchMovementByEntry(entryId: string): Promise<BatchMov
   return movements.find((movement) => movement.kind === 'consume');
 }
 
-export async function updateEntryDetailsTransaction(entryId: string, timestamp: number, notes?: string): Promise<ConsumptionEntry> {
+export async function updateEntryDetailsTransaction(entryId: string, timestamp: number, notes?: string, edit?: { facts: EditFacts; expectedUpdatedAt: number }): Promise<ConsumptionEntry> {
   if (!Number.isFinite(timestamp) || timestamp > Date.now() + 5 * 60_000) throw new Error('INVALID_TIMESTAMP');
   const database = await getDB();
   const tx = database.transaction(['entries', 'outbox', 'entrySync'], 'readwrite');
   const entry = await tx.objectStore('entries').get(entryId);
   if (!entry || entry.reversedAt) { await tx.done; throw new Error('ENTRY_NOT_FOUND'); }
+  if (edit && entry.updatedAt !== edit.expectedUpdatedAt) { await tx.done; throw new Error('EDIT_STALE'); }
+  const changes = edit ? changedFacts(entry, edit.facts) : { local: {}, payload: {} };
   const existingSync = await tx.objectStore('entrySync').get(entryId);
   const operationId = createUuid();
   const createdAt = await nextEntryOperationTime(tx.objectStore('outbox').index('by-entity-id'), entryId);
-  const updated: ConsumptionEntry = { ...entry, timestamp, notes: notes?.trim() || undefined, updatedAt: Date.now() };
+  const updated: ConsumptionEntry = { ...entry, ...changes.local, timestamp,
+    notes: notes === (entry.notes ?? '') ? entry.notes : notes?.trim() || undefined,
+    updatedAt: Math.max(Date.now(), entry.updatedAt + 1) };
   const operation: OutboxOperation = {
     operationId, entityId: entryId, entityType: 'entry', kind: 'update',
     baseRevision: existingSync?.revision ?? 0,
-    payload: { timestamp: new Date(timestamp).toISOString(), notes: updated.notes },
+    payload: { ...changes.payload, timestamp: new Date(timestamp).toISOString(), notes: updated.notes },
     createdAt, attempts: 0
   };
   await tx.objectStore('entries').put(updated);

@@ -47,6 +47,7 @@ vi.mock('../stores/appStore', () => {
 });
 
 import { prepareFirstSync } from '../services/firstSync';
+import { encryptData } from '../utils/crypto';
 import { addEntry, getDB, getDueOutboxOperations, getEntries, getOutboxOperations, getWipeBackupInfo, resetUserData, restoreWipeBackup } from '../utils/db';
 import type { ConsumptionEntry } from '../types';
 import Settings from './Settings';
@@ -105,6 +106,24 @@ describe('Settings × db: удалить → восстановить (реал�
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('detects an encrypted backup in Settings without a format confirmation', async () => {
+    const payload = await encryptData(JSON.stringify({ entries: [makeEntry('protected-fixture')] }), 'fixture-password');
+    vi.mocked(window.prompt).mockReturnValue('fixture-password');
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      if (this.type !== 'file') return;
+      const file = new File([payload], 'fixture.json');
+      Object.defineProperty(file, 'text', { value: async () => payload });
+      Object.defineProperty(this, 'files', { value: [file] });
+      this.dispatchEvent(new Event('change'));
+    });
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    await userEvent.click(screen.getByRole('button', { name: /Импортировать данные/ }));
+    await waitFor(async () => expect((await getEntries()).map(e => e.id)).toEqual(['protected-fixture']));
+    expect(window.prompt).toHaveBeenCalledOnce();
+    expect(window.confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('Добавлено: 1')));
   });
 
   it('automatically queues only entries missing from the server at first sync', async () => {

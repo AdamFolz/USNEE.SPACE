@@ -95,6 +95,7 @@ describe('AddEntry route (quick record)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Записать/ }));
     expect(await screen.findByText('Сохранено на устройстве')).toBeInTheDocument();
+    expect(screen.queryByText(/XP|Новый уровень|Новых ачивок/)).toBeNull();
     expect(disable).toHaveBeenCalled();
     delete window.Telegram;
   });
