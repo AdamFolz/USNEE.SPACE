@@ -1,0 +1,91 @@
+/* Оттиск — palette and shared shell from the approved standalone prototype.
+   Opt-in themes: existing saved preferences are intentionally unchanged. */
+:root[data-theme^="press"] {
+  --tone: 236 179 114;
+  --ice: rgb(var(--tone));
+  --face: Onest, Inter, system-ui, sans-serif;
+  --edge: #777872;
+  --panel: #151514;
+  --color-bg-void-rgb: 8 8 8;
+  --color-bg-base-rgb: 12 12 11;
+  --color-surface-1-rgb: 22 22 21;
+  --color-surface-2-rgb: 32 32 31;
+  --color-surface-3-rgb: 47 47 45;
+  --color-text-primary-rgb: 243 241 235;
+  --color-text-secondary-rgb: 210 208 201;
+  --color-text-tertiary-rgb: 182 180 170;
+  --color-brand-primary-rgb: var(--tone);
+  --color-brand-secondary-rgb: var(--tone);
+  --color-brand-accent-rgb: var(--tone);
+  --color-danger-rgb: 255 140 149;
+  --color-bg-void: rgb(var(--color-bg-void-rgb));
+  --color-bg-base: rgb(var(--color-bg-base-rgb));
+  --color-surface-1: rgb(var(--color-surface-1-rgb));
+  --color-surface-2: rgb(var(--color-surface-2-rgb));
+  --color-surface-3: rgb(var(--color-surface-3-rgb));
+  --color-text-primary: rgb(var(--color-text-primary-rgb));
+  --color-text-secondary: rgb(var(--color-text-secondary-rgb));
+  --color-text-tertiary: rgb(var(--color-text-tertiary-rgb));
+  --color-brand-primary: var(--ice);
+  --color-brand-secondary: var(--ice);
+  --color-brand-accent: var(--ice);
+  --color-danger: rgb(var(--color-danger-rgb));
+  --color-text-disabled: rgb(var(--color-text-secondary-rgb) / 60%);
+  --color-surface-glass: rgb(var(--color-text-primary-rgb) / 6%);
+  --color-surface-glass-strong: rgb(var(--color-text-primary-rgb) / 10%);
+  --color-border-subtle: #42423e;
+  --color-border-default: #777872;
+  --color-border-strong: #99978e;
+  --color-border-focus: var(--ice);
+  --font-ui: var(--face);
+  --font-display: var(--face);
+  --font-mono: var(--face);
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-card: 3px;
+  --radius-hero: 3px;
+  --shadow-card: none;
+  --shadow-hero: none;
+  --shadow-sos: none;
+}
+:root[data-theme="press-silver"] { --tone: 213 213 211; }
+:root[data-theme^="press"] :is(.app-shell,.app-shell>header,.app-shell nav,.app-shell .diary-tabs) {
+  background: var(--color-bg-base);
+  color: var(--color-text-primary);
+}
+:root[data-theme^="press"] .app-shell::before { opacity: .025; }
+:root[data-theme^="press"] .app-shell > header { border-bottom: 1px solid var(--color-border-subtle); padding-bottom: 4px; }
+:root[data-theme^="press"] .app-shell > header:not(:has(>button:first-child))::before {
+  content: 'USNEE'; font: 700 18px/1.2 var(--face); letter-spacing: -.04em; color: var(--ice);
+}
+:root[data-theme^="press"] :is(.display,.font-display) { letter-spacing: -.035em; font-weight: 700; }
+:root[data-theme^="press"] :is(button,a).bg-usnee-brand:not(:disabled) {
+  color: var(--color-bg-void); box-shadow: none; background-image: none;
+}
+/* Filled danger controls retain solid, high-contrast text in both Press variants. */
+:root[data-theme^="press"] .bg-usnee-danger:not(:disabled) {
+  color: var(--color-bg-void);
+}
+:root[data-theme^="press"] .bg-usnee-danger:focus-visible { outline-color: var(--color-bg-void); }
+:root[data-theme^="press"] .bg-usnee-danger a.bg-usnee-text.text-usnee-danger {
+  background: var(--color-bg-void); color: var(--color-danger);
+}
+:root[data-theme^="press"] .diary-tabs { border: 0; border-top: 1px solid var(--color-border-default); border-radius: 0; box-shadow: none; }
+:root[data-theme^="press"] .diary-tabs a[aria-current="page"] { background: transparent; color: var(--ice); }
+:root[data-theme^="press"] .diary-tabs a[aria-current="page"]:not([aria-label="Запись"])::before {
+  content: ''; position: absolute; inset: 0 4px auto; height: 6px; pointer-events: none;
+  border-top: 2px solid var(--ice); border-radius: 8px 8px 0 0;
+}
+:root[data-theme^="press"] .diary-tabs a > span.bg-usnee-brand {
+  background: var(--ice); color: var(--color-bg-void); border-radius: 50%; box-shadow: none;
+}
+:root[data-theme^="press"] :is(button,a,input,textarea,select,summary):focus-visible {
+  outline: 2px solid var(--ice); outline-offset: -2px;
+}
+:root[data-theme^="press"] .app-shell :is(img,.usnee-figure image) { filter: grayscale(1); }
+:root[data-theme^="press"] .app-shell .sos-trigger { color: var(--color-danger); }
+:root[data-theme^="press"] .usnee-figure :is(.rail,button) { font-family: var(--font-ui); }
+:root[data-theme^="press"] :is(button,a).bg-usnee-brand:enabled:focus-visible { outline-color: #10100f; }
+:root[data-theme^="press"] .usnee-figure { background: #080808; }
+:root[data-theme^="press"] .usnee-figure .rail button:not([aria-pressed="true"]) { background: #131312; border-color: #79786f; }

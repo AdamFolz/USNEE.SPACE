@@ -1,0 +1,107 @@
+/* USNEE-Press: secondary screens and Home. The route hook is on <main>;
+   no layout, focus order, record handling or other themes are replaced. */
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) {
+  --press-sheet: linear-gradient(105deg, #181816, #10100f);
+  --press-rule: #42423e;
+  --press-control: #10100f;
+  font-family: var(--face, Onest), sans-serif;
+}
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) h1 {
+  position: relative;
+  isolation: isolate;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 1.625rem;
+  line-height: 1.23077;
+  letter-spacing: -.035em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) h1::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0 -4px 38%;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ruin, none) center 54% / cover;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #0009);
+  mask-image: linear-gradient(90deg, transparent, #0009);
+}
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) h2:not(.display) {
+  font-family: inherit;
+  letter-spacing: -.025em;
+}
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) :is(.num, .tabular-nums) {
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) :is(.rounded-card, .rounded-hero, .rounded-2xl):not(button, summary, [class*="usnee-danger"], [class*="usnee-warning"]) {
+  background: var(--press-sheet);
+  border-color: var(--press-rule);
+  border-radius: 3px;
+  box-shadow: none;
+}
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) button:is(.rounded-card, .rounded-md, .rounded-lg, .rounded-full) {
+  border-radius: 5px;
+}
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) :is(button, a).bg-usnee-brand:not(:disabled),
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) .bg-usnee-brand:not(.rounded-hero) > .text-white {
+  color: #10100f;
+}
+:root[data-theme^="press"] [data-press-route="/"] .rabbit-header header > div > p:first-child {
+  color: var(--ice);
+}
+:root[data-theme^="press"] [data-press-route="/"] .rabbit-header h1.display {
+  max-width: 63%; /* Preserve the clear area for the existing eye on narrow screens. */
+}
+:root[data-theme^="press"] [data-press-route="/progress"] [role="group"][aria-label="Период статистики"] {
+  background: var(--press-control);
+  border: 1px solid var(--press-rule);
+  border-radius: 5px;
+}
+:root[data-theme^="press"] [data-press-route="/progress"] [role="group"] button[aria-pressed=true],
+:root[data-theme^="press"] [data-press-route="/profile"] :is(.profile-rating, .profile-day)[aria-pressed=true],
+:root[data-theme^="press"] [data-press-route="/learn"] [role="tab"][aria-selected=true] {
+  background: var(--ice);
+  border-color: var(--ice);
+  color: #10100f;
+}
+:root[data-theme^="press"] [data-press-route="/progress"] [aria-labelledby="progress-substances"] .truncate {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root[data-theme^="press"] [data-press-route="/profile"] .profile-account {
+  padding-inline: .75rem;
+  background: var(--panel);
+  border-block-end: 1px solid var(--press-rule);
+}
+:root[data-theme^="press"] [data-press-route="/profile"] .profile-link {
+  width: 100%;
+  justify-content: space-between;
+  padding: .75rem;
+  border-block-end: 1px solid var(--press-rule);
+}
+:root[data-theme^="press"] [data-press-route="/profile"] .profile-panel {
+  background: var(--press-sheet);
+  border-color: var(--press-rule);
+  border-radius: 3px;
+}
+:root[data-theme^="press"] [data-press-route="/profile"] :is(.profile-action, .profile-day) {
+  border-radius: 5px;
+}
+:root[data-theme^="press"] [data-press-route="/settings"] :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"])) {
+  background-color: var(--press-control);
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  color: #f3f1eb;
+}
+:root[data-theme^="press"] [data-press-route="/settings"] :is(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--ice);
+}
+:root[data-theme^="press"] [data-press-route="/settings"] .peer:checked ~ .bg-usnee-text {
+  background-color: #10100f; /* Dark moving thumb stays visible on the light active rail. */
+}
+:root[data-theme^="press"] [data-press-route="/learn"] [role="tab"] {
+  min-height: 2.75rem;
+  border-radius: 5px;
+}

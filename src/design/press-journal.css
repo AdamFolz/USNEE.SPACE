@@ -1,0 +1,63 @@
+/* Press: keep the approved calendar-first grid, existing controls and record hit areas. */
+:root[data-theme^="press"] { --ruin: url("./press-journal.png"); }
+
+:root[data-theme^="press"] .presshead {
+  position: relative; isolation: isolate; min-height: 3.5rem;
+}
+:root[data-theme^="press"] .presshead::before {
+  content: ""; position: absolute; inset: -6px 0 -3px 22%; z-index: -1; pointer-events: none;
+  background: var(--ruin) center 48% / cover no-repeat; filter: grayscale(1);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 64%);
+  mask-image: linear-gradient(90deg, transparent, #000 64%);
+}
+:root[data-theme^="press"] .presshead p {
+  color: var(--color-brand-accent); font: 500 .75rem/1rem var(--font-ui); letter-spacing: .08rem;
+}
+:root[data-theme^="press"] .presshead h1.display {
+  position: relative; width: max-content; max-width: 100%; text-transform: none;
+  font: 750 2.125rem/2.375rem var(--font-ui); letter-spacing: -.05em;
+}
+/* A single displaced ink line, not an animated or spoken second title. */
+:root[data-theme^="press"] .presshead h1::after {
+  content: "Журнал" / ""; position: absolute; inset: 0; clip-path: inset(62% 0 34%);
+  transform: translateX(1px); color: #eceae6; opacity: .48; pointer-events: none;
+}
+:root[data-theme^="press"] .press-calendar {
+  font-family: var(--font-ui); font-variant-numeric: tabular-nums;
+}
+:root[data-theme^="press"] .press-month :is(button, select) {
+  min-height: 44px; border: 1px solid #777872; border-radius: 5px; background: #10100f; color: var(--color-text-primary);
+}
+:root[data-theme^="press"] .press-month select { font-size: 1rem; }
+:root[data-theme^="press"] .press-weekdays { color: var(--color-text-secondary); }
+:root[data-theme^="press"] .press-date {
+  min-height: 42px; background: transparent !important; border-radius: 50%; color: #d0cec7;
+  font: 500 .9375rem/1.25rem var(--font-ui); font-variant-numeric: tabular-nums; text-decoration: none;
+}
+:root[data-theme^="press"] .press-date[data-adjacent-month] { color: #92918a; }
+:root[data-theme^="press"] .press-date[data-recorded] { color: var(--color-brand-accent); font-weight: 650; }
+:root[data-theme^="press"] .press-date > span {
+  width: 6px; height: 6px; right: calc(50% - 3px); bottom: 3px; background: var(--color-brand-accent);
+}
+:root[data-theme^="press"] .press-date[aria-current="date"] { box-shadow: inset 0 0 0 1px #99978e; }
+:root[data-theme^="press"] .press-date[aria-pressed="true"] {
+  border-radius: 24px; background: var(--color-brand-accent) !important; color: #111; box-shadow: none;
+}
+:root[data-theme^="press"] .press-date[aria-pressed="true"][aria-current="date"] { box-shadow: inset 0 0 0 2px #33332e; }
+:root[data-theme^="press"] .press-date[aria-pressed="true"] > span { background: #111; }
+:root[data-theme^="press"] .press-calendar :is(button, select):focus-visible,
+:root[data-theme^="press"] .press-entry button:focus-visible {
+  outline: 2px solid var(--color-brand-accent); outline-offset: -2px;
+}
+:root[data-theme^="press"] .press-date[aria-pressed="true"]:focus-visible {
+  outline-color: #111; outline-offset: -3px;
+}
+:root[data-theme^="press"] .press-entries .press-entry {
+  border-radius: 0; border-color: #474742 transparent transparent; background: transparent;
+}
+:root[data-theme^="press"] .press-entry .press-entry-mark {
+  background: linear-gradient(to right, var(--color-brand-accent) 2px, transparent 2px) !important;
+}
+:root[data-theme^="press"] .press-entry-open { min-height: 44px; overflow-wrap: anywhere; }
+:root[data-theme^="press"] .press-entry-actions button { min-width: 44px; min-height: 44px; }
+:root[data-theme^="press"] .press-journal-search { border-inline: 0; border-radius: 0; background: transparent; }

@@ -1,6 +1,11 @@
 @import './design/fonts.css';
 @import './design/tokens.css';
 @import './design/rabbit.css';
+@import './design/press.css';
+@import './design/press-journal.css';
+@import './design/press-screens.css';
+@import './design/press-form.css';
+@import './design/press-motion.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

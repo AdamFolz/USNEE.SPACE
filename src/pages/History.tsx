@@ -208,7 +208,7 @@ export function History() {
     }
     const currentYear = new Date().getFullYear();
     return (
-      <div className="space-y-3">
+      <div className="press-entries space-y-3">
         {visibleEntries.map((entry) => {
           const recordedSite = recordedSiteName(entry, siteNames);
           const sync = syncById[entry.id];
@@ -244,13 +244,13 @@ export function History() {
           const substance = recordedName(entry);
           const color = SUBSTANCES.find((item) => item.id === entry.substanceId)?.color ?? 'var(--color-brand-primary)';
           return (
-            <Surface key={entry.id} className="overflow-hidden p-0">
+            <Surface key={entry.id} className="press-entry overflow-hidden p-0">
               <div className="flex items-stretch">
-                <span className="w-1.5 shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
+                <span className="press-entry-mark w-1.5 shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => setSelected(entry)}
-                  className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
+                  className="press-entry-open flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus"
                   aria-label={`Открыть запись: ${substance}`}
                 >
                   <span className="flex w-full flex-wrap items-baseline justify-between gap-x-2">
@@ -269,7 +269,7 @@ export function History() {
                     <span className="text-caption text-usnee-text3">Измени запись, чтобы отправить заново.</span>
                   )}
                 </button>
-                <div className="flex items-start gap-0.5 pr-1.5 pt-2">
+                <div className="press-entry-actions flex items-start gap-0.5 pr-1.5 pt-2">
                   <button
                     type="button"
                     onClick={() => openEdit(entry)}
@@ -301,7 +301,7 @@ export function History() {
 
   return (
     <div className={day ? "space-y-4 pb-20" : "space-y-4 pb-8"}>
-      <TopBar title="Журнал" eyebrow={eyebrow} />
+      <TopBar title="Журнал" eyebrow={eyebrow} className="presshead" />
       {notice && !editing && (
         <InlineNotice tone="danger" title="Ошибка">
           {notice}
@@ -350,7 +350,7 @@ export function History() {
             </div>
           </Surface>
         ) : (
-          <Button variant="secondary" className="w-full justify-start" onClick={() => setSearchOpen(true)}>
+          <Button variant="secondary" className="press-journal-search w-full justify-start" onClick={() => setSearchOpen(true)}>
             <Search className="h-4 w-4" aria-hidden="true" /> Поиск по журналу
           </Button>
         )

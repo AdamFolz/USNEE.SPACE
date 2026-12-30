@@ -1,0 +1,52 @@
+/* Press: motion runs with navigation/readiness; nothing waits for it to finish. */
+:root[data-theme^="press"] .app-shell main .animate-route-in {
+  animation: press-route-enter 190ms ease-out;
+}
+@keyframes press-route-enter {
+  from { opacity: .48; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+:root[data-theme^="press"] .app-shell :where(button, a) {
+  transition: color 130ms, background-color 130ms, opacity 100ms;
+}
+
+:root[data-theme^="press"] .press-launch {
+  background: var(--color-bg-base, #0c0c0b);
+  color: var(--color-text-primary, #edeae1);
+  text-align: center;
+  pointer-events: none;
+}
+:root[data-theme^="press"] .press-launch-spinner { display: none; }
+:root[data-theme^="press"] .press-launch-mark { display: grid; justify-items: center; }
+:root[data-theme^="press"] .press-launch-mark svg {
+  color: var(--color-brand-accent);
+  margin-bottom: 12px;
+  animation: press-eye-open 400ms ease-out;
+}
+@keyframes press-eye-open {
+  from { transform: scaleY(.1); }
+  to { transform: none; }
+}
+:root[data-theme^="press"] .press-launch-mark b {
+  font: 650 26px/1.16 var(--font-ui);
+  letter-spacing: 4px;
+}
+:root[data-theme^="press"] .press-launch-mark span,
+:root[data-theme^="press"] .press-route-pending span {
+  display: block;
+  font: 500 14px/1.5 var(--font-ui);
+  color: var(--color-text-secondary);
+}
+:root[data-theme^="press"] .press-launch-mark span { margin-top: 8px; }
+:root[data-theme^="press"] .press-route-pending { padding-block: 1rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme^="press"] .press-launch-mark svg { display: none; }
+  :root[data-theme^="press"] :is(.app-shell, .app-shell *, .press-launch *),
+  :root[data-theme^="press"] .app-shell ::before,
+  :root[data-theme^="press"] .app-shell ::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

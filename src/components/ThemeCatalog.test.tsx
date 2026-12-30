@@ -73,3 +73,18 @@ it('keeps the selection for the session and warns when storage is denied', () =>
   initTheme();
   expect(theme()).toBe('rabbit');
 });
+
+it('offers both Press accents as opt-in and preserves the chosen variant on reload', () => {
+  localStorage.setItem(key, 'classic');
+  initTheme();
+  const view = render(<ThemeCatalog />);
+  click('Оттиск · янтарь');
+  expect(theme()).toBe('press-amber');
+  expect(localStorage.getItem(key)).toBe('classic');
+  click('Оттиск · серебро');
+  click('Применить');
+  expect(localStorage.getItem(key)).toBe('press-silver');
+  view.unmount();
+  initTheme();
+  expect(theme()).toBe('press-silver');
+});
