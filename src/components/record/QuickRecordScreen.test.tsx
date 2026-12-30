@@ -166,6 +166,8 @@ describe('QuickRecordScreen one-tap save', () => {
     expect(await screen.findByRole('button', { name: 'Правая ягодица' })).toBeVisible();
     expect(screen.queryByRole('tab', { name: 'кисти' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'В/В' }));
+    expect(screen.getByRole('button', { name: 'Нога справа' })).toBeVisible();
+    await userEvent.click(screen.getByText('Области и число записей'));
     expect(screen.getByRole('tab', { name: 'ноги' })).toBeVisible();
     expect(screen.queryByRole('tab', { name: 'шея' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Правая ягодица' })).not.toBeInTheDocument();
