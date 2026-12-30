@@ -1,3 +1,4 @@
+import { chooseModel, useMapModel } from '../components/record/mapPreference';
 import { registerTelegramBackHandler } from '../integrations/telegram';
 import { ThemeCatalog } from '../components/ThemeCatalog';
 import { DiaryRoadmap } from '../components/DiaryRoadmap';
@@ -8,8 +9,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../stores/appStore';
 import { resetUserData, purgeWipeBackup, getWipeBackupInfo, restoreWipeBackup, getOutboxOperations, getEntryById, resumeBlockedOutboxOperation, discardBlockedOutboxOperations, getEntrySyncRecords } from '../utils/db';
 import { formatCountRu } from '../utils/pluralize';
-import { hashPin, verifyPin, encryptData, decryptData } from '../utils/crypto';
-import { buildBackupExport, markBackupExportStarted, parseBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
+import { hashPin, verifyPin, encryptData } from '../utils/crypto';
+import { buildBackupExport, markBackupExportStarted, readBackupImport, runBackupImport, formatImportReport } from '../utils/backup';
 import { SUBSTANCES } from '../constants/substances';
 import { AUTH_ERROR_CODES, getSyncTransportConfig } from '../services/outboxSync';
 import {
@@ -37,6 +38,8 @@ export default function Settings() {
   const navigate = useNavigate();
   const analyticsAllowed = useSyncExternalStore(subscribeAnalyticsConsent, getAnalyticsConsent);
   const [consentSaveFailed, setConsentSaveFailed] = useState(false);
+  const model = useMapModel();
+  const [modelError,setModelError]=useState(false);
   const settings = useAppStore((s) => s.settings);
   const updateSettings = useAppStore((s) => s.updateSettings);
   const refreshEntries = useAppStore((s) => s.refreshEntries);
@@ -331,6 +334,16 @@ export default function Settings() {
     <div className="space-y-6 pb-8">
       <h1 className="text-2xl font-bold text-usnee-text">Настройки</h1>
       <Surface className="p-4">
+        <label className="block font-bold">Модель карты мест
+          <select className="mt-2 min-h-12 w-full rounded-lg bg-usnee-bg px-3 text-base" value={model ?? ''}
+            onChange={e=>setModelError(!chooseModel(e.target.value==='solid'?'solid':e.target.value==='outline'?'outline':null))}>
+            <option value="">По умолчанию</option><option value="solid">Силуэт</option><option value="outline">Контур</option>
+          </select>
+        </label>
+        <p className="mt-2 text-sm text-usnee-text2">Для журнала и формы записи на этом устройстве.</p>
+        {modelError && <p role="alert">Не удалось сохранить выбор.</p>}
+      </Surface>
+      <Surface className="p-4">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-usnee-surface2 text-usnee-text2">
             {syncConfig ? <CloudUpload className="h-5 w-5" /> : <CloudOff className="h-5 w-5" />}
@@ -501,11 +514,11 @@ export default function Settings() {
               type="tel"
               value={settings.emergencyContact || ''}
               onChange={(e) => updateSettings({ emergencyContact: e.target.value || undefined })}
-              placeholder={`${DEFAULT_EMERGENCY_NUMBER} или свой номер`}
+              placeholder="Номер доверенного человека"
               className="w-full rounded-lg bg-usnee-bg py-3 px-3 text-sm text-usnee-text outline-none"
             />
             <p className="mt-1 text-xs text-usnee-text2">
-              Используется в SOS-кнопке. {EMERGENCY_NUMBER_REGION_NOTE_RU}
+              Используется в SOS-кнопке как доверенный контакт, отдельно от экстренной службы {DEFAULT_EMERGENCY_NUMBER}. {EMERGENCY_NUMBER_REGION_NOTE_RU}
             </p>
           </div>
 
@@ -533,18 +546,8 @@ export default function Settings() {
                 const file = fileInput.files?.[0];
                 if (!file) return;
                 try {
-                  const text = await file.text();
-                  const hasPassword = window.confirm('Файл зашифрован паролем?');
-                  let data: string;
-                  if (hasPassword) {
-                    const password = window.prompt('Введи пароль:');
-                    if (!password) return;
-                    data = await decryptData(text, password);
-                  } else {
-                    data = text;
-                  }
-                  const parsed = JSON.parse(data);
-                  const parsedFile = parseBackupImport(parsed);
+                  const parsedFile = await readBackupImport(await file.text());
+                  if (!parsedFile) return;
                   const report = await runBackupImport(parsedFile);
                   await refreshEntries();
                   if (report.accepted === 0) {

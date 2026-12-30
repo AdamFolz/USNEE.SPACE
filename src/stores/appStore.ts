@@ -91,7 +91,7 @@ export const useAppStore = create<AppState>()(
       },
 
       timers: [],
-      addTimer: (t) => set((state) => ({ timers: [...state.timers, t] })),
+      addTimer: (t) => set((state) => ({ timers: [...state.timers.filter(timer => timer.id !== t.id), t] })),
       removeTimer: (id) =>
         set((state) => ({ timers: state.timers.filter((t) => t.id !== id) })),
 

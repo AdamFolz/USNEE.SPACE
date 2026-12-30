@@ -473,3 +473,30 @@ it('advances the revision from create through two offline edits and deletion', a
   expect(await getOutboxOperations()).toEqual([]);
   expect(await getEntrySync('entry-1')).toMatchObject({ state: 'synced', revision: 4 });
 });
+
+it('retains the corrected ID and amount across offline, create ack and update ack', async () => {
+  const {createEntryTransaction,updateEntryDetailsTransaction,getEntries}=await import('../utils/db');
+  const {prepareRecordCommand}=await import('./recordPersistence');
+  const command=prepareRecordCommand({substanceId:'meph',methodId:'oral',amountInput:'1',amountUnit:'мг',
+    occurredAt:1234567,alone:true},null,{entryId:'entry-1',operationId:'op-1'});
+  await createEntryTransaction(command);
+  await updateEntryDetailsTransaction('entry-1',1234567,'сохранено',{
+    expectedUpdatedAt:command.entry.updatedAt,facts:{amount:'2,5',unit:'г',substance:'custom',name:'Тест'}
+  });
+  const sent:OutboxOperation[]=[];
+  vi.spyOn(globalThis,'fetch').mockImplementation(async (_,init)=>{
+    const op=JSON.parse(String(init?.body));
+    sent.push(op);
+    return jsonResponse(ackBody({operationId:op.operationId,revision:sent.length}));
+  });
+  await flushEntryOutbox({config,online:false});
+  expect(sent).toHaveLength(0);
+  for(let i=0;i<3;i++)await flushEntryOutbox({config,online:true});
+  expect(sent.map(o=>o.kind)).toEqual(['create','update']);
+  expect(sent[1]).toMatchObject({baseRevision:1,entityId:'entry-1',payload:{
+    amount:{unit:'г',value:2.5},substanceName:'Тест',timestamp:new Date(1234567).toISOString()
+  }});
+  expect(await getEntries()).toHaveLength(1);
+  expect(await getOutboxOperations()).toHaveLength(0);
+  expect(await getEntrySync('entry-1')).toMatchObject({state:'synced',revision:2});
+});

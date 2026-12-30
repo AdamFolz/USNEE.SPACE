@@ -174,3 +174,44 @@ describe('IndexedDB v2 persistence', () => {
     expect(await getEntrySync('e1')).toMatchObject({ state: 'failed', errorCode: 'NETWORK_ERROR' });
   });
 });
+
+describe('journal corrections', () => {
+  const facts = { amount: '2,5', unit: 'г', substance: 'custom', name: 'Тест' };
+  const make = () => prepareRecordCommand({ substanceId: 'meph', methodId: 'oral', amountInput: '10',
+    amountUnit: 'мг', occurredAt: 1234789, alone: true, siteId: 'old', notes: '  original  ' });
+  it('updates one ID and one outbox operation, preserving metadata and rejecting stale retries', async () => {
+    const command = make();
+    await createEntryTransaction(command);
+    const { id, timestamp, updatedAt, createdAt, notes } = command.entry;
+    const save = () => updateEntryDetailsTransaction(id, timestamp, notes, { facts, expectedUpdatedAt: updatedAt });
+    await save();
+    await expect(save()).rejects.toThrow('EDIT_STALE');
+    expect(await getEntries()).toEqual([expect.objectContaining({id, timestamp, createdAt, siteId:'old',
+      notes, dose:2.5, doseUnit:'г', substanceId:'custom', substanceName:'Тест'})]);
+    expect((await getOutboxOperations()).filter(o=>o.kind==='update')).toEqual([expect.objectContaining({
+      entityId:id,payload:expect.objectContaining({amount:{value:2.5,unit:'г',calculatedMassMg:2500},substanceName:'Тест'})
+    })]);
+  });
+  it('rejects invalid input without touching the entry or queue', async () => {
+    const command = make();
+    await createEntryTransaction(command);
+    const { id, timestamp, updatedAt } = command.entry;
+    await expect(updateEntryDetailsTransaction(id,timestamp,'new',{facts:{...facts,amount:'1,2.4'},expectedUpdatedAt:updatedAt})).rejects.toThrow('EDIT_AMOUNT');
+    expect(await getEntries()).toEqual([command.entry]);
+    expect(await getOutboxOperations()).toHaveLength(1);
+  });
+});
+
+it('does not silently alter the ledger of an entry linked to a batch', async () => {
+  const db=await getDB();
+  await db.put('batches',batch);
+  const c=prepareRecordCommand({substanceId:'meph',methodId:'inject',amountInput:'1',amountUnit:'мл',
+    occurredAt:1234567,alone:true,batchId:batch.id},batch);
+  await createEntryTransaction(c);
+  const before=await db.get('batches',batch.id);
+  const change={facts:{amount:'2',unit:'мл',substance:'meph',name:''},expectedUpdatedAt:c.entry.updatedAt};
+  await expect(updateEntryDetailsTransaction(c.entry.id,1234567,'note',change)).rejects.toThrow('EDIT_BATCH');
+  expect(await db.get('batches',batch.id)).toEqual(before);
+  expect(await getEntries()).toEqual([c.entry]);
+  expect(await getOutboxOperations()).toHaveLength(1);
+});

@@ -15,8 +15,6 @@ import { getEntries } from '../../utils/db';
 import { describeWriteError } from '../../utils/storagePersist';
 import { trackEvent } from '../../integrations/analytics';
 import { buildLastRecordContext } from '../../domain/record';
-import { computeRecordXpDelta } from '../../services/xpService';
-import type { RecordXpFeedback } from '../../domain/gamificationFeedback';
 import { METHODS } from '../../constants/methods';
 import { SUBSTANCES } from '../../constants/substances';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
@@ -31,6 +29,7 @@ import { ChoiceChip } from './ChoiceChip';
 import { RecordResult } from './RecordResult';
 
 function toLocalDateTime(timestamp: number): string {
+  if (!Number.isFinite(timestamp)) return '';
   const date = new Date(timestamp);
   const offset = date.getTimezoneOffset() * 60_000;
   return new Date(timestamp - offset).toISOString().slice(0, 16);
@@ -49,6 +48,7 @@ function isDraftDirty(current: QuickRecordDraft, baseline: QuickRecordDraft, dra
     (current.notes ?? '') !== (baseline.notes ?? '') ||
     current.batchId !== baseline.batchId ||
     current.amountUnit !== baseline.amountUnit ||
+    !Number.isFinite(current.occurredAt) ||
     Math.abs(current.occurredAt - baseline.occurredAt) > 60_000
   );
 }
@@ -78,7 +78,6 @@ export function QuickRecordScreen() {
   const [mapError, setMapError] = useState(false);
   const [siteLabel, setSiteLabel] = useState('');
   const [undoing, setUndoing] = useState(false);
-  const [xpFeedback, setXpFeedback] = useState<RecordXpFeedback | null>(null);
   const commandRef = useRef<PreparedRecordCommand | null>(null);
   const baselineRef = useRef<QuickRecordDraft | null>(null);
 
@@ -122,7 +121,7 @@ export function QuickRecordScreen() {
   const handleSubstanceSelect = (id: string) => {
     setSubstanceQuery('');
     if (id === 'custom') {
-      update({ substanceId: 'custom', substanceName: customName.trim() || undefined });
+      update({ substanceId: 'custom', batchId: undefined, substanceName: customName.trim() || undefined });
       return;
     }
     const substance = SUBSTANCES.find((s) => s.id === id);
@@ -245,8 +244,7 @@ export function QuickRecordScreen() {
     try {
       const prepared = commandRef.current ?? prepareRecordCommand(current, batch);
       commandRef.current = prepared;
-      const { feedback } = await computeRecordXpDelta(() => persistPreparedRecord(prepared));
-      setXpFeedback(feedback);
+      await persistPreparedRecord(prepared);
       await refreshEntries();
       if (prepared.batchId && prepared.nextBatchRemaining !== undefined) {
         applyHomeBatchRemaining(prepared.batchId, prepared.nextBatchRemaining);
@@ -277,7 +275,6 @@ export function QuickRecordScreen() {
     try {
       await reversePreparedRecord(savedCommand);
       trackEvent('record_undone');
-      setXpFeedback(null);
       await refreshEntries();
       const remaining = await getEntries();
       setLastRecordContext(lastRecordContextFromEntry(remaining[remaining.length - 1] ?? null));
@@ -296,13 +293,11 @@ export function QuickRecordScreen() {
     return (
       <RecordResult
         undoing={undoing}
-        feedback={xpFeedback}
         onHome={() => navigate('/')}
         onAnother={() => {
           commandRef.current = null;
-          const next = { ...current, methodDetails: undefined, siteId: undefined, amountInput: '', occurredAt: Date.now() };
+          const next = { ...current, methodDetails: undefined, siteId: undefined, amountInput: '', notes: undefined, occurredAt: Date.now() };
           setSavedCommand(null);
-          setXpFeedback(null);
           setDraft(next);
           baselineRef.current = next;
         }}
@@ -478,7 +473,7 @@ export function QuickRecordScreen() {
             Время
           </label>
           <input
-            id="record-time"
+            id="record-time" required aria-invalid={!Number.isFinite(current.occurredAt)}
             type="datetime-local"
             value={toLocalDateTime(current.occurredAt)}
             onChange={(event) => update({ occurredAt: new Date(event.target.value).getTime() })}

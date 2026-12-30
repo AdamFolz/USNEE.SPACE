@@ -49,7 +49,7 @@ it.each(['keyboard', 'click'] as const)('skip link focuses the main content with
     expectPage('/profile?source=fixture');
     if (mode === 'keyboard') {
       await user.tab();
-      expect(screen.getByRole('button', { name: 'Назад' })).toHaveFocus();
+      expect(screen.getByRole('link', { name: 'Открыть профиль' })).toHaveFocus();
     }
   } finally {
     page.unmount();
@@ -104,26 +104,26 @@ it('native back closes only the overlay; the next tap returns once; no listeners
   fireEvent.click(screen.getByText('Настроить')); page.unmount(); expect(listeners.size).toBe(0);
 });
 
-it('keeps the emergency dialog in the dock without a duplicate global exit control', () => {
-  boot('/history');
+it.each(['/history', '/add'])('keeps one emergency dialog in the header on %s', route => {
+  boot(route);
   const sos = screen.getByRole('button', { name: /SOS/ });
-  expect(screen.getByRole('navigation').contains(sos)).toBe(true);
+  expect(screen.getByRole('banner').contains(sos)).toBe(true);
   expect(screen.queryByRole('button', { name: /Паника/ })).toBeNull();
   fireEvent.click(sos);
   expect(screen.getByRole('dialog', { name: 'SOS' })).toBeTruthy();
   act(() => requestAppBack());
   expect(screen.queryByRole('dialog')).toBeNull();
-  expectPage('/history');
+  expectPage(route);
   back(); expectPage('/');
 });
 
-// The return button must move with content, not cover the page while scrolling.
-it('keeps the in-app back control in the normal scroll flow', () => {
+// Keep header actions outside the scrolling content without overlays.
+it('keeps the in-app back control in the header outside the scroll area', () => {
   boot('/profile');
   const backButton = screen.getByRole('button', { name: 'Назад' });
   expect(backButton.parentElement).not.toHaveClass('sticky');
   expect(backButton.parentElement).not.toHaveClass('fixed');
-  expect(screen.getByRole('main')).toContainElement(backButton);
+  expect(screen.getByRole('banner')).toContainElement(backButton);
 });
 
 it('starts each different route at the top instead of retaining the scroll of another screen', () => {

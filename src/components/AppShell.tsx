@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { SosButton } from './SosButton';
+import { ArrowLeft, UserRound } from 'lucide-react';
 import { AppBackContext, useRouteReturn } from '../hooks/useAppBack';
 import { BottomNav } from './BottomNav';
 import { cx } from './ui';
@@ -46,6 +47,17 @@ export function AppShell({ children }: AppShellProps) {
         >
           К основному содержимому
         </a>
+        <header className="mx-auto flex w-full max-w-lg shrink-0 items-center gap-2 pl-[calc(1rem+var(--safe-area-left))] pr-[calc(1rem+var(--safe-area-right))] pt-1">
+          {canGoBack && <button type="button" onClick={requestAppBack} className="inline-flex min-h-11 items-center gap-2 rounded-md text-body-sm font-semibold">
+            <ArrowLeft aria-hidden="true" size={18} />Назад
+          </button>}
+          <div className="ml-auto flex items-center gap-2">
+            {routeKey !== '/profile' && <Link to="/profile" aria-label="Профиль" className="grid h-11 w-11 place-items-center rounded-full bg-usnee-surface">
+              <UserRound size={20} aria-hidden="true" />
+            </Link>}
+            <SosButton />
+          </div>
+        </header>
         <main
           id="main-content"
           ref={mainRef}
@@ -57,11 +69,6 @@ export function AppShell({ children }: AppShellProps) {
               : 'pb-4'
           )}
         >
-          {canGoBack && <div className="mx-auto mb-2 w-full max-w-lg shrink-0">
-            <button type="button" onClick={requestAppBack} className="inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-body-sm font-semibold text-usnee-text focus-visible:ring-2 focus-visible:ring-usnee-focus">
-              <ArrowLeft aria-hidden="true" size={18} />Назад
-            </button>
-          </div>}
           <div key={routeKey} className={cx('mx-auto w-full max-w-lg animate-route-in', immersive && 'flex min-h-0 flex-1 flex-col')}>{children}</div>
         </main>
         {!immersive && <BottomNav />}

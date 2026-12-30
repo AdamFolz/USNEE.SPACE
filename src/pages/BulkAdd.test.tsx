@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BulkAdd from './BulkAdd';
 
-const persistPreparedRecord = vi.fn(async () => undefined);
+const persistPreparedRecord = vi.fn(async (_command: {operation: {operationId: string}}) => undefined);
 
 vi.mock('../hooks/useQuickRecordDefaults', () => ({
   useQuickRecordDefaults: () => ({
@@ -24,7 +24,8 @@ vi.mock('../hooks/useQuickRecordDefaults', () => ({
 }));
 
 vi.mock('../services/recordPersistence', () => ({
-  prepareRecordCommand: (draft: { substanceId: string; methodId: string }) => ({
+  prepareRecordCommand: (draft: { substanceId: string; methodId: string }, _batch: unknown, ids?: {operationId: string}) => ({
+    operation: { operationId: ids?.operationId ?? crypto.randomUUID() },
     entry: {
       id: 'e-' + draft.substanceId,
       substanceId: draft.substanceId,
@@ -37,7 +38,7 @@ vi.mock('../services/recordPersistence', () => ({
       batchId: undefined
     }
   }),
-  persistPreparedRecord: () => persistPreparedRecord()
+  persistPreparedRecord: (command: Parameters<typeof persistPreparedRecord>[0]) => persistPreparedRecord(command)
 }));
 
 function renderPage() {
@@ -139,5 +140,12 @@ describe('BulkAdd', () => {
     await waitFor(() => expect(screen.getByText(/Сохранилось 1, остальное нет/i)).toBeInTheDocument());
     expect(screen.getByText(/Хранилище браузера переполнено/i)).toBeInTheDocument();
     expect(screen.queryByText('Журнал открыт')).toBeNull();
+    expect(screen.getAllByLabelText('Количество')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: /Записать 1 шт/i }));
+    expect(await screen.findByText('Журнал открыт')).toBeVisible();
+    expect(persistPreparedRecord).toHaveBeenCalledTimes(3);
+    const ids = persistPreparedRecord.mock.calls.map(([cmd]) => cmd.operation.operationId);
+    expect(ids[2]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[1]);
   });
 });

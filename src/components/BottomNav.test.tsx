@@ -20,6 +20,13 @@ describe('BottomNav', () => {
     expect(screen.getByRole('link', { name: 'Дневник' })).not.toHaveAttribute('aria-current');
   });
 
+  it('keeps the creation action between the four sections', () => {
+    renderNav('/learn');
+    expect(screen.getAllByRole('link').map(a => a.getAttribute('aria-label')))
+      .toEqual(['Дневник', 'Журнал', 'Запись', 'Выписка', 'База знаний']);
+    expect(screen.getByRole('link', {name: 'База знаний'})).toHaveAttribute('aria-current', 'page');
+  });
+
   it('marks home tab active only on the root route', () => {
     renderNav('/');
     expect(screen.getByRole('link', { name: 'Дневник' })).toHaveAttribute('aria-current', 'page');

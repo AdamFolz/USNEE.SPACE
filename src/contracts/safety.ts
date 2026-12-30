@@ -41,10 +41,15 @@ export const SAFETY_DANGER_SIGNS_RU =
 /**
  * Default emergency number shown by the SOS sheet (DECISIONS.md 03.12.2026).
  * 112 is the single emergency number across the EU, but not worldwide —
- * the UI must say so explicitly. Single source: everything derives from
- * `emergencyContact || DEFAULT_EMERGENCY_NUMBER`, no hardcoded numbers.
+ * the UI must say so explicitly. Emergency services and the user-configured
+ * trusted contact are intentionally separate actions.
  */
 export const DEFAULT_EMERGENCY_NUMBER = '112';
+
+export function getTrustedContactNumber(contact?: string): string | undefined {
+  const trimmed = contact?.trim();
+  return trimmed && trimmed !== DEFAULT_EMERGENCY_NUMBER ? trimmed : undefined;
+}
 
 export const EMERGENCY_NUMBER_REGION_NOTE_RU =
   'Номер по умолчанию — 112. Он действует во всех странах ЕС, но не везде в мире. Убедитесь, что он работает в вашей стране.';

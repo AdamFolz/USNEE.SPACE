@@ -30,6 +30,20 @@ beforeEach(() => {
 });
 
 describe('History', () => {
+  it('filters the existing editable rows by local date and clears the filter', async () => {
+    render(<History />);
+    await screen.findAllByText('2 записи');
+    fireEvent.change(screen.getByLabelText('Год'), { target: { value: '2026' } });
+    fireEvent.change(screen.getByLabelText('Месяц'), { target: { value: '0' } });
+    fireEvent.click(screen.getByLabelText('2 января 2026, есть записи'));
+    expect(screen.getAllByLabelText('Изменить')).toHaveLength(1);
+    expect(screen.getByText('2 января 2026')).toHaveFocus();
+    fireEvent.click(screen.getByLabelText('3 января 2026, записей нет'));
+    expect(screen.getByText('За этот день нет записей')).toBeVisible();
+    fireEvent.click(screen.getByText('Все даты'));
+    expect(screen.getAllByLabelText('Изменить')).toHaveLength(2);
+  });
+
   it('sorts newest first and shows honest statuses', async () => {
     render(<History />);
     await screen.findAllByText('2 записи');
@@ -51,6 +65,21 @@ describe('History', () => {
     expect(screen.getAllByText(/левое плечо/).length).toBeGreaterThanOrEqual(2);
   });
 
+  it('rejects an empty date and preserves milliseconds on a note edit', async () => {
+    const timestamp = new Date(2026, 0, 2, 12, 0, 22, 849).getTime();
+    mockedEntries.mockResolvedValue([{ ...base, id: 'precise', timestamp }]);
+    render(<History />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Изменить' }));
+    const field = screen.getByLabelText('Время');
+    fireEvent.change(field, { target: { value: '' } });
+    await userEvent.click(screen.getByText('Сохранить изменения'));
+    expect(mockedUpdate).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: '2026-01-02T12:00' } });
+    fireEvent.change(screen.getByLabelText('Заметка'), { target: { value: 'тест' } });
+    await userEvent.click(screen.getByText('Сохранить изменения'));
+    expect(mockedUpdate).toHaveBeenCalledWith('precise', timestamp, 'тест', expect.objectContaining({expectedUpdatedAt:1}));
+  });
+
   it('edits time and note through atomic update', async () => {
     render(<History />);
     await screen.findAllByText('2 записи');
@@ -58,7 +87,7 @@ describe('History', () => {
     fireEvent.change(screen.getByLabelText('Время'), { target: { value: '2026-01-03T12:00' } });
     fireEvent.change(screen.getByLabelText('Заметка'), { target: { value: 'тест' } });
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить изменения' }));
-    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith('new', expect.any(Number), 'тест'));
+    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith('new', expect.any(Number), 'тест', expect.objectContaining({expectedUpdatedAt:1})));
   });
 
   it('disables destructive action for legacy entries and reverses new entries', async () => {
@@ -236,4 +265,23 @@ describe('History read failure and retry', () => {
     expect(mockedUpdate).not.toHaveBeenCalled();
     expect(mockedReverse).not.toHaveBeenCalled();
   });
+});
+
+it('keeps the complete edit after failed save and retries the same ID', async () => {
+  mockedUpdate.mockRejectedValueOnce(new Error('quota'));
+  render(<History />);
+  await userEvent.click((await screen.findAllByLabelText('Изменить'))[0]);
+  const change = (label:string,value:string) => fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  change('Вещество','custom');
+  change('Название','Пример');
+  change('Количество','2,5');
+  change('Единица','г');
+  change('Заметка','Новая');
+  await userEvent.click(screen.getByText('Сохранить изменения'));
+  expect(await screen.findByText(/остались в форме/)).toBeVisible();
+  expect(screen.getByLabelText('Количество')).toHaveValue('2,5');
+  expect(screen.getByLabelText('Название')).toHaveValue('Пример');
+  await userEvent.click(screen.getByText('Сохранить изменения'));
+  expect(mockedUpdate.mock.calls[0]).toEqual(mockedUpdate.mock.calls[1]);
+  expect(mockedUpdate.mock.calls[1][0]).toBe('new');
 });

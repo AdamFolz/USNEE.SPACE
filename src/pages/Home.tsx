@@ -2,7 +2,7 @@ import { RabbitEye } from './RabbitEye';
 import { accountKey } from '../integrations/account';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, BookOpen, ChevronRight } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import {
   ActiveLocalStates,
   BatchHeroCard,
@@ -242,7 +242,6 @@ export default function Home() {
             substanceName=""
             now={now}
             onOpenHistory={() => navigate('/history')}
-            onCreate={goRecord}
           />
           <div className="mt-3">
             <ImportFromFile
@@ -261,7 +260,6 @@ export default function Home() {
             substanceName={getSubstanceName(lastEntry.substanceId)}
             now={now}
             onOpenHistory={() => navigate('/history')}
-            onCreate={goRecord}
             onRepeat={() => void repeatLast()}
             repeating={repeating}
           />
@@ -279,32 +277,15 @@ export default function Home() {
 
       <QuickActionGrid
         onBatch={() => navigate('/partials')}
-        onAnalytics={() => navigate('/progress')}
         onSafety={() => navigate('/safety')}
         onBulk={() => navigate('/add/bulk')}
       />
-
-      <Button
-        variant="secondary"
-        className="w-full"
-        onClick={() => navigate('/learn')}
-      >
-        <BookOpen className="h-4 w-4" aria-hidden="true" />
-        База знаний: тайминги, смеси, первая помощь
-        <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
-      </Button>
 
       {!showFirstRecordEmpty && !overview.hidden && (
         <section aria-labelledby="home-summary" className="space-y-3">
           <h2 id="home-summary" className="text-title-md">Сводка</h2>
           <WeeklySummaryCard entries={entries} todayCount={todayCount} now={now} />
         </section>
-      )}
-
-      {showFirstRecordEmpty && !data.activeBatch && (
-        <Button variant="ghost" className="w-full" onClick={() => navigate('/partials')}>
-          Создать партию
-        </Button>
       )}
 
       <ActiveLocalStates
