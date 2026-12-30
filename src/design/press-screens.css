@@ -44,7 +44,7 @@
   border-radius: 5px;
 }
 :root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) :is(button, a).bg-usnee-brand:not(:disabled),
-:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) .bg-usnee-brand > .text-white {
+:root[data-theme^="press"] :is([data-press-route="/"], [data-press-route="/progress"], [data-press-route="/profile"], [data-press-route="/settings"], [data-press-route="/learn"]) .bg-usnee-brand:not(.rounded-hero) > .text-white {
   color: #10100f;
 }
 :root[data-theme^="press"] [data-press-route="/"] .rabbit-header header > div > p:first-child {

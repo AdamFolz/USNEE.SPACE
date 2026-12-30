@@ -63,6 +63,14 @@
 :root[data-theme^="press"] :is(button,a).bg-usnee-brand:not(:disabled) {
   color: var(--color-bg-void); box-shadow: none; background-image: none;
 }
+/* Filled danger controls retain solid, high-contrast text in both Press variants. */
+:root[data-theme^="press"] .bg-usnee-danger:not(:disabled) {
+  color: var(--color-bg-void);
+}
+:root[data-theme^="press"] .bg-usnee-danger:focus-visible { outline-color: var(--color-bg-void); }
+:root[data-theme^="press"] .bg-usnee-danger a.bg-usnee-text.text-usnee-danger {
+  background: var(--color-bg-void); color: var(--color-danger);
+}
 :root[data-theme^="press"] .diary-tabs { border: 0; border-top: 1px solid var(--color-border-default); border-radius: 0; box-shadow: none; }
 :root[data-theme^="press"] .diary-tabs a[aria-current="page"] { background: transparent; color: var(--ice); }
 :root[data-theme^="press"] .diary-tabs a[aria-current="page"]:not([aria-label="Запись"])::before {
