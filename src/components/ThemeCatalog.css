@@ -35,3 +35,10 @@
   font-weight: 600;
 }
 .theme-actions button:last-child { background: var(--color-text-primary); color: var(--color-bg-base); }
+
+/* Five compact tiles wrap instead of squeezing their labels. */
+.theme-covers { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cover-press-amber { --ink: #ecb372; --sky: #0c0c0b; }
+.cover-press-silver { --ink: #d5d5d3; --sky: #0c0c0b; }
+.theme-covers button:is(.cover-press-amber,.cover-press-silver) { background: var(--sky); border-radius: 4px; }
+.theme-covers button span { display: block; padding-inline: 3px; overflow-wrap: anywhere; }

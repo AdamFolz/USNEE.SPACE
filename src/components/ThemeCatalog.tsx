@@ -1,18 +1,21 @@
 import { useLayoutEffect, useState } from 'react';
 import './ThemeCatalog.css';
 
-const themes = { rabbit: 'Rabbit', aurora: 'Аврора', classic: 'Классика' };
+const themes = { rabbit: 'Rabbit', aurora: 'Аврора', classic: 'Классика', 'press-amber': 'Оттиск · янтарь', 'press-silver': 'Оттиск · серебро' };
 type Theme = keyof typeof themes;
 const key = 'usnee:theme';
 
+function parseTheme(name: string | null | undefined): Theme {
+  return name && Object.prototype.hasOwnProperty.call(themes, name) ? name as Theme : 'rabbit';
+}
+
 function currentTheme(): Theme {
-  const name = document.documentElement.dataset.theme;
-  return name === 'aurora' || name === 'classic' ? name : 'rabbit';
+  return parseTheme(document.documentElement.dataset.theme);
 }
 
 function showTheme(name: Theme) {
   document.documentElement.dataset.theme = name;
-  const color = { rabbit: '#060a12', aurora: '#051312', classic: '#12100d' }[name];
+  const color = { rabbit: '#060a12', aurora: '#051312', classic: '#12100d', 'press-amber': '#0c0c0b', 'press-silver': '#0c0c0b' }[name];
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
   const app = window.Telegram?.WebApp;
   try { app?.setHeaderColor?.(color); } catch {}
@@ -22,7 +25,7 @@ function showTheme(name: Theme) {
 export function initTheme() {
   let name;
   try { name = localStorage.getItem(key); } catch { name = null; }
-  showTheme(name === 'aurora' || name === 'classic' ? name : 'rabbit');
+  showTheme(parseTheme(name));
 }
 
 function Cover({ name }: { name: Theme }) {
@@ -33,6 +36,9 @@ function Cover({ name }: { name: Theme }) {
         if (name === 'rabbit') return (
           <ellipse key={i} cx="50" cy="42" rx={8+d} ry={8+d/2}
             strokeDasharray=".6 2" transform={`rotate(${i*12} 50 42)`} />
+        );
+        if (name.startsWith('press')) return (
+          <path key={i} opacity={1-i/24} d={`M16 ${14+d} H${76-i} M${21+d} 14 V70`} />
         );
         if (name === 'aurora') return (
           <path key={i} opacity={1-i/21} d={`M-5 ${36+d} C24 ${-38+d*3} 60 ${110-d} 105 ${14+d}`} />

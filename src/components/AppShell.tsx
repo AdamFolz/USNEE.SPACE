@@ -60,6 +60,7 @@ export function AppShell({ children }: AppShellProps) {
         </header>
         <main
           id="main-content"
+          data-press-route={routeKey}
           ref={mainRef}
           tabIndex={-1}
           className={cx(
