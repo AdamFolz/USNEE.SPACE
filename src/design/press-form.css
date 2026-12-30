@@ -1,0 +1,92 @@
+/* «Печать»: оформление существующих форм. Ни сетка, ни область нажатия
+   не меняются при выборе. Карта, сообщения об ошибках и опасных состояниях
+   сохраняют собственные цвета и геометрию. */
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"]) {
+  --form-paper: #10100f;
+  --form-panel-edge: #42423e;
+  --form-edge: var(--edge, #777872);
+  --form-ink: #eeeae1;
+}
+
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+  :where(.rounded-card.bg-usnee-surface, .rounded-card.bg-usnee-surface2) {
+  border-radius: 3px;
+  border-color: var(--form-panel-edge);
+  background: linear-gradient(105deg, #181816, var(--form-paper));
+  box-shadow: none;
+}
+
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+  :where(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  border-radius: 5px;
+  border-color: var(--form-edge);
+  background-color: var(--form-paper);
+  color: var(--form-ink);
+  font-family: var(--font-ui);
+}
+
+/* Keep the field itself distinguishable as well as the existing error message. */
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+  :where(input, textarea, select)[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+  :where(input, textarea)::placeholder {
+  color: #b6b4aa;
+  opacity: 1;
+}
+
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+  :where(input[type="datetime-local"], input[inputmode="decimal"]) {
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+  :where(button.rounded-md, button.rounded-lg, a.rounded-lg):not(.usnee-figure *) {
+  border-radius: 5px;
+}
+
+:root[data-theme^="press"] main[data-press-route="/add"]
+  :where(.text-caption.uppercase, .text-label.uppercase),
+:root[data-theme^="press"] main[data-press-route="/add/bulk"] fieldset .text-caption.uppercase {
+  font: 600 0.75rem/1.35 var(--font-ui);
+  letter-spacing: 0.06em;
+}
+
+/* Only choice chips, never the SVG figure or danger buttons. */
+:root[data-theme^="press"] main[data-press-route="/add"] button[aria-pressed="true"]:is(.min-h-12, .min-h-11, .h-11):enabled:not(.usnee-figure *),
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"]) button.bg-usnee-brand:enabled {
+  border-color: var(--ice);
+  background-color: var(--ice);
+  color: #10100f;
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  :root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"]) button.bg-usnee-brand:enabled:hover {
+    background-color: color-mix(in srgb, var(--ice) 84%, white);
+  }
+}
+
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"]) button.bg-usnee-brand:enabled:active {
+  background-color: color-mix(in srgb, var(--ice) 86%, #20201f);
+}
+
+/* An inset contour stays visible inside the existing scroll regions. */
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+  :where(button, a, select, input, textarea):focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: -2px;
+}
+:root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+  :is([aria-pressed="true"], .bg-usnee-brand):enabled:focus-visible {
+  outline-color: #10100f;
+}
+
+@media (forced-colors: active) {
+  :root[data-theme^="press"] main:is([data-press-route="/add"], [data-press-route="/add/bulk"])
+    :where(button, a, select, input, textarea):focus-visible {
+    outline-color: Highlight !important;
+  }
+}
