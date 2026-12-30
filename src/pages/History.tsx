@@ -153,6 +153,7 @@ export function History() {
       const code = reason instanceof Error ? reason.message : '';
       setError(code === 'EDIT_AMOUNT' ? 'Проверь количество и единицу.' :
         code === 'EDIT_SUBSTANCE' ? 'Укажи название вещества.' :
+        code === 'EDIT_BATCH' ? 'Связь с партией недоступна или требует отдельной коррекции. Можно изменить время и заметку.' :
         code === 'EDIT_STALE' ? 'Запись уже изменилась. Сверь изменения перед повторной правкой.' :
         'Не удалось сохранить изменения. Введённые данные остались в форме.');
     } finally {
@@ -376,7 +377,7 @@ export function History() {
         </>}
       >
         <fieldset disabled={busy} className="min-w-0 space-y-4">
-          {editing && facts && <EditFactsFields entry={editing} draft={facts} change={next => { setFacts(next); setError(''); }} />}
+          {editing && facts && <EditFactsFields entry={editing} lostLink={Boolean(syncById[editing.id]?.batchLostAt)} draft={facts} change={next => { setFacts(next); setError(''); }} />}
           <label className="block text-body-sm font-bold" htmlFor="history-time">
             Время
           </label>

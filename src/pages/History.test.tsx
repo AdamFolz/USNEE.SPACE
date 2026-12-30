@@ -285,3 +285,17 @@ it('keeps the complete edit after failed save and retries the same ID', async ()
   expect(mockedUpdate.mock.calls[0]).toEqual(mockedUpdate.mock.calls[1]);
   expect(mockedUpdate.mock.calls[1][0]).toBe('new');
 });
+
+it('keeps restored records with a missing link editable only for time and notes', async () => {
+  mockedEntries.mockResolvedValue([{ ...base, id: 'lost', timestamp: new Date(2026, 0, 2).getTime() }]);
+  mockedSync.mockResolvedValue([{ entityId: 'lost', operationId: 'old', createOperationId: 'old',
+    state: 'synced', revision: 1, batchLostAt: '2026-01-03T00:00:00.000Z' }]);
+  render(<History />);
+  await userEvent.click(await screen.findByRole('button', {name: 'Изменить'}));
+  expect(screen.getByText(/Исходная связь с партией недоступна/)).toBeVisible();
+  expect(screen.queryByLabelText('Количество')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Вещество')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Заметка'), {target: {value: 'исправление'}});
+  await userEvent.click(screen.getByRole('button', {name: 'Сохранить изменения'}));
+  await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith('lost', expect.any(Number), 'исправление', expect.any(Object)));
+});

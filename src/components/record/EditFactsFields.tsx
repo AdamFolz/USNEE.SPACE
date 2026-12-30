@@ -3,9 +3,10 @@ import { SUBSTANCES } from '../../constants/substances';
 import { editUnits, type EditFacts } from '../../domain/entryEdit';
 
 const field = 'mt-1 block min-h-12 w-full min-w-0 rounded-lg bg-usnee-bg px-3 text-base font-normal';
-export function EditFactsFields({entry, draft, change}: {
-  entry: ConsumptionEntry; draft: EditFacts; change: (value: EditFacts) => void
+export function EditFactsFields({entry, draft, change, lostLink}: {
+  entry: ConsumptionEntry; draft: EditFacts; change: (value: EditFacts) => void; lostLink?: boolean
 }) {
+  if (lostLink) return <p className="text-sm text-usnee-text2">Исходная связь с партией недоступна. Можно изменить время и заметку.</p>;
   if (entry.batchId) return <p className="text-sm text-usnee-text2">Запись связана с партией. Здесь можно изменить время и заметку.</p>;
   const known = SUBSTANCES.some(s => s.id === entry.substanceId) || entry.substanceId === 'custom';
   return <>
