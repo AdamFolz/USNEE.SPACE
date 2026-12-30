@@ -1,4 +1,4 @@
-import { chooseModel, useMapModel } from '../components/record/mapPreference';
+import { chooseModel, isModel, models, useMapModel } from '../components/record/mapPreference';
 import { registerTelegramBackHandler } from '../integrations/telegram';
 import { ThemeCatalog } from '../components/ThemeCatalog';
 import { DiaryRoadmap } from '../components/DiaryRoadmap';
@@ -335,9 +335,9 @@ export default function Settings() {
       <h1 className="text-2xl font-bold text-usnee-text">Настройки</h1>
       <Surface className="p-4">
         <label className="block font-bold">Модель карты мест
-          <select className="mt-2 min-h-12 w-full rounded-lg bg-usnee-bg px-3 text-base" value={model ?? ''}
-            onChange={e=>setModelError(!chooseModel(e.target.value==='solid'?'solid':e.target.value==='outline'?'outline':null))}>
-            <option value="">По умолчанию</option><option value="solid">Силуэт</option><option value="outline">Контур</option>
+          <select className="mt-2 min-h-12 w-full rounded-lg bg-usnee-bg px-3 text-base" value={model}
+            onChange={e=>setModelError(!chooseModel(isModel(e.target.value) ? e.target.value : null))}>
+            {Object.entries(models).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
         <p className="mt-2 text-sm text-usnee-text2">Для журнала и формы записи на этом устройстве.</p>

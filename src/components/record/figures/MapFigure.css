@@ -1,0 +1,23 @@
+.usnee-figure {
+  --ink: var(--color-brand-accent, #90f4d7);
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  position: relative;
+  background: #02020b;
+  color: #eee;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.usnee-figure svg { width:100%; height:clamp(290px,115cqw,475px); display:block }
+.usnee-figure .camera { transition:transform .53s cubic-bezier(.22,.74,.18,1) }
+.usnee-figure .glow { pointer-events:none; color:var(--ink); transition:opacity .2s }
+.usnee-figure .flow { animation:usnee-flow 1.15s ease-out both }
+@keyframes usnee-flow { from { stroke-dashoffset:150;opacity:.1 } to { stroke-dashoffset:0;opacity:.9 } }
+.usnee-figure .rail { position:absolute; top:0; bottom:0; display:flex; flex-direction:column; justify-content:center; gap:6px; width:clamp(64px,23%,88px); text-align:center; font:12px Arial,sans-serif }
+.usnee-figure button { color:#eee; font:600 12px/1.2 Arial,sans-serif; padding:2px; min-height:44px; border:1px solid #737888; background:#0b0d16; overflow-wrap:anywhere }
+.usnee-figure button[aria-pressed=true] { background:var(--ink);color:#05060a }
+.usnee-figure button:focus-visible { outline:2px solid white;outline-offset:-3px }
+@media(prefers-reduced-motion:reduce) {
+  .usnee-figure .camera,.usnee-figure .glow { transition:none }
+  .usnee-figure .flow { animation:none }
+}

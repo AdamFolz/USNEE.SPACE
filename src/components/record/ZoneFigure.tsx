@@ -1,12 +1,14 @@
+import { MapFigure } from './figures/MapFigure';
 import {useId} from 'react';
 import type {SiteZoneId} from '../../types';
 import {masks} from './mapMasks';
 import type {Model} from './mapPreference';
 
-export function ZoneFigure({model,allowed,selected,onSelect}:{
-  model:Model; allowed:SiteZoneId[]; selected:SiteZoneId|null; onSelect:(zone:SiteZoneId)=>void
+export function ZoneFigure({model,allowed,selected,onSelect,form}:{
+  form?:boolean; model:Model; allowed:SiteZoneId[]; selected:SiteZoneId|null; onSelect:(zone:SiteZoneId)=>void
 }) {
   const uid=useId().replace(/:/g,'');
+  if(model!=="solid" && model!=="outline") return <MapFigure key={model+allowed.join()} model={model} form={form} allowed={allowed} selected={selected} onSelect={onSelect}/>;
   return <div data-model={model}>
     <div className="grid grid-cols-2 text-center text-sm text-usnee-text2"><span>Спереди</span><span>Сзади</span></div>
     <svg viewBox="0 0 352 338" aria-hidden="true" className="mx-auto block w-full max-w-sm">

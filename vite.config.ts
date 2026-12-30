@@ -123,7 +123,7 @@ export default defineConfig(({ mode, isPreview }) => {
           ]
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webmanifest}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webmanifest}', 'assets/{Wave,Civilian,Officer}-*.webp'],
           // /proto — песочница прототипов, в precache и в dist ей не место.
           globIgnores: ['proto/**', '**/proto/**', 'landing/**', ...(!isolatedP1 ? ['privacy/**', 'terms/**', '404.html'] : [])],
           // prompt-режим: waiting worker живёт до явного SKIP_WAITING из баннера.

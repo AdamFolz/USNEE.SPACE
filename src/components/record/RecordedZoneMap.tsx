@@ -17,7 +17,7 @@ export function RecordedZoneMap({ entries, siteZones, selected, onSelect }: {
   selected: HistoryZone | null; onSelect: (id: HistoryZone | null) => void;
 }) {
   const [show, setShow] = useState(true);
-  const model = useMapModel() ?? 'solid';
+  const model = useMapModel();
   const counts = new Map<HistoryZone, number>();
   entries.filter(entry => !entry.reversedAt).forEach(entry => {
     const zone = entryHistoryZone(entry, siteZones);
