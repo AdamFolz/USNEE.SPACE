@@ -194,9 +194,9 @@ function Calendar({ journal }: { journal?: JournalView } = {}) {
   const monthTitle = format(currentMonth, 'LLLL yyyy', { locale: ru });
 
   return (
-    <div className="space-y-4">
+    <div className="press-calendar space-y-4">
       {/* Header */}
-      <div className="flex items-center gap-1">
+      <div className="press-month flex items-center gap-1">
         <button
           onClick={() => changeMonth(subMonths(currentMonth, 1))}
           aria-label="Предыдущий месяц"
@@ -235,7 +235,7 @@ function Calendar({ journal }: { journal?: JournalView } = {}) {
       ) : (
         <>
           {/* Weekday headers */}
-          <div className="grid grid-cols-7 gap-1">
+          <div className="press-weekdays grid grid-cols-7 gap-1">
             {weekDays.map((wd) => (
               <div key={wd} className="text-center text-xs font-medium text-usnee-text2">
                 {wd}
@@ -258,7 +258,9 @@ function Calendar({ journal }: { journal?: JournalView } = {}) {
                   aria-pressed={journal ? journal.day?.getTime() === day.getTime() : undefined}
                   onClick={() => journal ? journal.select(day) : setSelectedDay(day)}
                   aria-label={`${format(day, 'd MMMM yyyy', { locale: ru })}${hasEntries ? ', есть записи' : ', записей нет'}`}
-                  className={`relative flex min-h-10 aria-[pressed=true]:ring-2 aria-[pressed=true]:ring-usnee-focus aria-[current=date]:underline items-center justify-center rounded-lg text-sm font-medium transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${
+                  data-adjacent-month={!isCurrentMonth || undefined}
+                  data-recorded={hasEntries || undefined}
+                  className={`press-date relative flex min-h-10 aria-[pressed=true]:ring-2 aria-[pressed=true]:ring-usnee-focus aria-[current=date]:underline items-center justify-center rounded-lg text-sm font-medium transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-usnee-focus ${
                     isCurrentMonth ? 'text-usnee-text' : 'text-usnee-text2'
                   }`}
                   style={dayStyle}
